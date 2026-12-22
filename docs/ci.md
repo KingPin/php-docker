@@ -34,7 +34,7 @@ Runs with `strategy.fail-fast: false` across every `(variant, php-version, php-t
   - Writable directory checks (`/tmp`, `/var/www`, `/var/www/html`).
   - v2 runtime checks: `s6-overlay` files, `PHP_MEMORY_LIMIT=512M` applied via `cont-init`, `--user 1000:1000` on `cli-v2`, and detached `fpm`/`apache` daemon check verifying the process starts under s6 and inherits container env vars (`APP_ENV_CHECK`).
   - `php-fpm --version` (for FPM) and `apache2 -v` (for Apache).
-- On `amd64`, runs a **report-only** Trivy scan (`aquasecurity/trivy-action@v0.35.0`, `exit-code: '0'`, `ignore-unfixed: true`) and uploads SARIF results to the GitHub Security tab.
+- On `amd64`, runs a **report-only** Trivy scan (`aquasecurity/trivy-action@v0.36.0`, `exit-code: '0'`, `ignore-unfixed: true`) and uploads SARIF results to the GitHub Security tab.
 - When `should_publish == 'true'`, pushes the per-arch image by digest to GHCR staging (`ghcr.io/kingpin/php-docker`) with provenance and SBOM, and uploads the digest as an artifact.
 
 ### 3. `publish-merge`
@@ -105,7 +105,7 @@ cache-to: type=gha,mode=max,scope=${{ steps.vars.outputs.CACHE_SCOPE }}
 `amd64` images are scanned with Trivy (report-only; does not block PRs or publishing):
 
 ```yaml
-- uses: aquasecurity/trivy-action@v0.35.0
+- uses: aquasecurity/trivy-action@v0.36.0
   with:
     scan-type: image
     format: 'sarif'

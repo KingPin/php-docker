@@ -458,7 +458,7 @@ jobs:
       # ignore-unfixed: true filters out advisories with no upstream fix.
       - name: Trivy vulnerability scan
         if: matrix.arch == 'amd64'
-        uses: aquasecurity/trivy-action@v0.35.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: test-${{ steps.vars.outputs.TAG }}

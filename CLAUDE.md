@@ -43,7 +43,7 @@ Trigger filtering: `docker-ci.yml` uses an **include-list** under `on.push.paths
 
 **v1 (Dockerfile.v1)**: Simple single-stage build. No init system. Base images are Docker Hub official images (`php:<tag>`). Requires BuildKit (`COPY --chmod`, `RUN --mount=type=cache`). Suited for single-process containers.
 
-**v2 (Dockerfile.v2)**: s6-overlay v3 for process supervision (CI resolves the latest non-draft, non-prerelease `v3.*` release from GitHub; `Dockerfile.v2` verifies `.sha256` checksums and extracts `s6-overlay-symlinks-noarch.tar.xz`; default is currently `v3.2.1.0`). OCI labels. Requires BuildKit. Production multi-process workloads.
+**v2 (Dockerfile.v2)**: s6-overlay v3 for process supervision (CI resolves the latest non-draft, non-prerelease `v3.*` release from GitHub; `Dockerfile.v2` verifies `.sha256` checksums and extracts `s6-overlay-symlinks-noarch.tar.xz`; default is currently `v3.2.3.2`). OCI labels. Requires BuildKit. Production multi-process workloads.
 
 Both delegate extension build/runtime library dependencies and cleanup to `install-php-extensions` (with `retry 3`), install image optimization tools (gifsicle, jpegoptim, optipng, pngquant, etc.), include Composer, and omit `mcrypt` on PHP 8.6+ (kept on 8.3–8.5).
 
