@@ -26,7 +26,7 @@ Runs on every push to `main`, pull request, weekly schedule, and `workflow_dispa
 ```yaml
 matrix:
   variant: [v1, v2]
-  php-version: ['8.5', '8.4', '8.3', '8.2']  # PR fast-path: ['8.5', '8.2']
+  php-version: ['8.6', '8.5', '8.4', '8.3']  # PR fast-path: ['8.6', '8.3']
   php-type: [fpm, cli, apache]
   php-base: [alpine, bookworm]   # v2 uses trixie instead of bookworm
   # apache+alpine excluded; v2/trixie added via include
@@ -50,7 +50,7 @@ Runs **only on `main` branch** after successful build-and-test:
 ```yaml
 matrix:
   variant: [v1, v2]
-  php-version: ['8.5', '8.4', '8.3', '8.2']
+  php-version: ['8.6', '8.5', '8.4', '8.3']
   php-type: [fpm, cli, apache]
   php-base: [alpine, bookworm]   # v2 uses trixie instead of bookworm
   # apache+alpine excluded; v2/trixie added via include
@@ -121,7 +121,7 @@ When you open a PR, CI will:
 
 The `push` trigger is restricted to `main` — pushing to a feature branch does **not** by itself run CI. Non-main work is tested via:
 
-1. **Pull requests**: open a PR against any branch; the PR fast-path matrix runs build-and-test (testing newest + oldest PHP only, currently 8.5 + 8.2)
+1. **Pull requests**: open a PR against any branch; the PR fast-path matrix runs build-and-test (testing newest + oldest PHP only, currently 8.6 + 8.3)
 2. **`workflow_dispatch`**: manually trigger a run from the Actions tab on any ref
 
 Either path runs build-and-test but **will NOT publish** images. Only merging to `main` (via push or PR merge) triggers the publish job.
@@ -178,10 +178,10 @@ Published tags follow this format:
 **v2:** `{php-version}-{type}-{os}-v2`
 
 Examples:
-- `8.5-fpm-alpine` (v1)
-- `8.5-fpm-alpine-v2` (v2)
-- `8.2-cli-bookworm` (v1)
-- `8.2-cli-bookworm-v2` (v2)
+- `8.6-fpm-alpine` (v1)
+- `8.6-fpm-alpine-v2` (v2)
+- `8.3-cli-bookworm` (v1)
+- `8.3-cli-bookworm-v2` (v2)
 
 No `:latest` tag is currently published to avoid ambiguity.
 

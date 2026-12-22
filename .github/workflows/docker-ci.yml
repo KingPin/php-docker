@@ -65,18 +65,18 @@ jobs:
           #   publish_matrix — per-tuple merge jobs (when should_publish=true)
           # On PRs only amd64 is built so feedback stays fast and we don't
           # spin up arm runners for unmergeable code.
-          FULL_VERSIONS='["8.5","8.4","8.3","8.2"]'
+          FULL_VERSIONS='["8.6","8.5","8.4","8.3"]'
           SHOULD_PUBLISH="false"
           if [ "$GIT_REF" = "refs/heads/main" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "schedule" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$PUBLISH_INPUT" = "true" ]; }; }; then
             SHOULD_PUBLISH="true"
           fi
 
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            TEST_VERSIONS='["8.5","8.2"]'
+            TEST_VERSIONS='["8.6","8.3"]'
             ARCHES='[
               {"arch":"amd64","runner":"ubuntu-latest","platform":"linux/amd64","qemu":false}
             ]'
-            echo "::notice::PR detected — building amd64 only for PHP 8.5 + 8.2"
+            echo "::notice::PR detected — building amd64 only for PHP 8.6 + 8.3"
           elif [ "$SHOULD_PUBLISH" = "true" ]; then
             TEST_VERSIONS="$FULL_VERSIONS"
             ARCHES='[

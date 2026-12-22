@@ -4,26 +4,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Multi-architecture PHP Docker image builder. Two parallel Dockerfile variants (v1 and v2) produce images for PHP 8.2, 8.3, 8.4, 8.5 across alpine/bookworm (v1) and alpine/trixie (v2), with fpm, cli, and apache types (apache only on Debian — not Alpine). Published to Docker Hub, GHCR, and Quay.io.
+Multi-architecture PHP Docker image builder. Two parallel Dockerfile variants (v1 and v2) produce images for PHP 8.3, 8.4, 8.5, 8.6 across alpine/bookworm (v1) and alpine/trixie (v2), with fpm, cli, and apache types (apache only on Debian — not Alpine). Published to Docker Hub, GHCR, and Quay.io.
 
-Deprecation policy: PHP versions are removed from the build matrix when upstream security support ends ([php.net schedule](https://www.php.net/supported-versions.php)). PHP 8.2 is scheduled for removal after 2026-12-31.
+Deprecation policy: PHP versions are removed from the build matrix when upstream security support ends ([php.net schedule](https://www.php.net/supported-versions.php)). PHP 8.3 is scheduled for removal after 2027-12-31.
 
 ## Local Build Commands
 
 ```bash
 # Build a single image locally
-./extras/test-build.sh v1 8.5-fpm-alpine
-./extras/test-build.sh v2 8.5-fpm-alpine    # tags as php-docker:8.5-fpm-alpine-v2
-./extras/test-build.sh both 8.5-fpm-alpine   # builds both variants
+./extras/test-build.sh v1 8.6-fpm-alpine
+./extras/test-build.sh v2 8.6-fpm-alpine    # tags as php-docker:8.6-fpm-alpine-v2
+./extras/test-build.sh both 8.6-fpm-alpine   # builds both variants
 
 # v2 requires BuildKit (test-build.sh sets DOCKER_BUILDKIT=1 automatically)
 
 # Smoke test installed extensions (php_test.php is not baked into the image — bind-mount it)
 docker run --rm -v "$(pwd)/extras/php_test.php:/app/php_test.php:ro" \
-  php-docker:8.5-fpm-alpine php /app/php_test.php
+  php-docker:8.6-fpm-alpine php /app/php_test.php
 ```
 
-Tag format: `<php-version>-<type>-<baseos>` (e.g., `8.4-cli-trixie`, `8.2-fpm-bookworm`).
+Tag format: `<php-version>-<type>-<baseos>` (e.g., `8.4-cli-trixie`, `8.3-fpm-bookworm`).
 
 Build args used by both Dockerfiles: `VERSION`, `PHPVERSION`, `BASEOS`.
 
@@ -35,7 +35,7 @@ Key matrix rules:
 - v1 uses bookworm for Debian; v2 uses trixie
 - No apache type on alpine
 - Multi-arch production builds: linux/amd64, linux/arm64, linux/arm/v7
-- PR fast-path tests only newest + oldest PHP versions (currently 8.5 + 8.2); push/schedule runs the full matrix
+- PR fast-path tests only newest + oldest PHP versions (currently 8.6 + 8.3); push/schedule runs the full matrix
 
 Trigger filtering: `docker-ci.yml` uses an **include-list** under `on.push.paths` and `on.pull_request.paths` so unrelated changes (other workflows, docs) don't fire the full matrix. When adding any file that affects the built image or build pipeline (new Dockerfile, file COPYed in by a Dockerfile, s6 service script, etc.), add it to BOTH the `push` and `pull_request` `paths:` blocks in the same commit.
 
