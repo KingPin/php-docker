@@ -4,11 +4,11 @@ set -eu
 
 CONF_DIR="/usr/local/etc/php/conf.d"
 if [ ! -w "$CONF_DIR" ]; then
-    echo "Skipping PHP runtime config: $CONF_DIR is not writable by UID $(id -u)"
+    echo "Skipping PHP runtime config: $CONF_DIR is not writable by UID $(id -u)" >&2
     exit 0
 fi
 
-echo "Configuring PHP settings from environment variables..."
+echo "Configuring PHP settings from environment variables..." >&2
 
 # Create/update PHP configuration files based on environment variables
 {
@@ -45,4 +45,4 @@ echo "session.gc_maxlifetime = ${PHP_SESSION_GC_MAXLIFETIME:-1440}" > "$CONF_DIR
 # Timezone settings
 echo "date.timezone = ${PHP_DATE_TIMEZONE:-UTC}" > "$CONF_DIR/timezone.ini"
 
-echo "PHP configuration updated successfully"
+echo "PHP configuration updated successfully" >&2
