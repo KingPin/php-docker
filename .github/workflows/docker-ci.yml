@@ -411,31 +411,40 @@ jobs:
               PROC_PREFIX="apache2"
             fi
             FOUND=0
-            for _ in $(seq 1 10); do
-              if docker exec "$CONTAINER" sh -c "
-                for p in /proc/[0-9]*; do
-                  [ -r \"\$p/comm\" ] || continue
-                  case \"\$(cat \"\$p/comm\")\" in
-                    ${PROC_PREFIX}*)
-                      if tr '\0' '\n' < \"\$p/environ\" 2>/dev/null | grep -Fxq 'APP_ENV_CHECK=s6_env_ok'; then
-                        exit 0
-                      fi
-                      ;;
-                  esac
-                done
-                exit 1
-              "; then
-                FOUND=1
-                break
+            for _ in $(seq 1 15); do
+              if [ "$PHP_TYPE" = "fpm" ]; then
+                if docker exec "$CONTAINER" php -r '
+                  file_put_contents("/var/www/html/__s6_check.php", "<?php echo \"ENV=\" . getenv(\"APP_ENV_CHECK\");\n");
+                  $fp = @fsockopen("127.0.0.1", 9000, $errno, $errstr, 2);
+                  if (!$fp) exit(1);
+                  $rec = fn(int $t, string $c) => pack("CCnnCC", 1, $t, 1, strlen($c), 0, 0) . $c;
+                  $nv  = fn(string $k, string $v) => chr(strlen($k)) . chr(strlen($v)) . $k . $v;
+                  $params = $nv("SCRIPT_FILENAME", "/var/www/html/__s6_check.php") . $nv("REQUEST_METHOD", "GET");
+                  fwrite($fp, $rec(1, pack("nCa5", 1, 0, "")) . $rec(4, $params) . $rec(4, "") . $rec(5, ""));
+                  $raw = stream_get_contents($fp);
+                  fclose($fp);
+                  exit(strpos($raw, "ENV=s6_env_ok") !== false ? 0 : 1);
+                '; then
+                  FOUND=1
+                  break
+                fi
+              else
+                if docker exec "$CONTAINER" sh -c '
+                  printf "<?php echo \"ENV=\" . getenv(\"APP_ENV_CHECK\");\n" > /var/www/html/__s6_check.php &&
+                  curl -fsS http://127.0.0.1/__s6_check.php 2>/dev/null | grep -Fq "ENV=s6_env_ok"
+                '; then
+                  FOUND=1
+                  break
+                fi
               fi
               sleep 1
             done
             if [ "$FOUND" -ne 1 ]; then
-              echo "::error::${PROC_PREFIX} did not start under s6 with inherited APP_ENV_CHECK=s6_env_ok"
+              echo "::error::${PROC_PREFIX} did not serve ENV=s6_env_ok under s6"
               docker logs "$CONTAINER" 2>&1 || true
               exit 1
             fi
-            echo "✅ ${PROC_PREFIX} running under s6 with inherited container env"
+            echo "✅ ${PROC_PREFIX} running under s6 and serving requests with inherited container env"
           fi
           echo "::endgroup::"
 
