@@ -258,8 +258,12 @@ jobs:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
           EXPECTED_VERSION: ${{ matrix.php-version }}
         run: |
+          ENTRYPOINT_ARGS=()
+          if [ "$VARIANT" = "v2" ]; then
+            ENTRYPOINT_ARGS=(--entrypoint "")
+          fi
           echo "::group::Testing PHP version and clean startup"
-          if ! docker run --rm "$TEST_TAG" php -v | tee php-version.txt; then
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" php -v | tee php-version.txt; then
             echo "::error::Failed to run php -v"
             exit 1
           fi
@@ -268,7 +272,7 @@ jobs:
             cat php-version.txt
             exit 1
           fi
-          if ! docker run --rm "$TEST_TAG" php -r 'echo "startup-ok\n";' >php-stdout.txt 2>php-stderr.txt; then
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" php -r 'echo "startup-ok\n";' >php-stdout.txt 2>php-stderr.txt; then
             echo "::error::Failed to execute PHP startup test"
             cat php-stdout.txt php-stderr.txt || true
             exit 1
@@ -292,8 +296,12 @@ jobs:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
           PHP_VERSION: ${{ matrix.php-version }}
         run: |
+          ENTRYPOINT_ARGS=()
+          if [ "$VARIANT" = "v2" ]; then
+            ENTRYPOINT_ARGS=(--entrypoint "")
+          fi
           echo "::group::Testing PHP extensions and Composer"
-          if ! docker run --rm "$TEST_TAG" php -m >extensions.txt 2>extensions-stderr.txt; then
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" php -m >extensions.txt 2>extensions-stderr.txt; then
             echo "::error::Failed to list PHP extensions"
             cat extensions.txt extensions-stderr.txt || true
             exit 1
@@ -336,15 +344,15 @@ jobs:
               echo "✅ mcrypt omitted on PHP $PHP_VERSION"
               ;;
           esac
-          if ! docker run --rm "$TEST_TAG" composer --version; then
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" composer --version; then
             echo "::error::Composer check failed"
             exit 1
           fi
-          if ! docker run --rm "$TEST_TAG" php -r 'echo FFI::cdef("const char *vips_version_string(void);", "libvips.so.42")->vips_version_string(), "\n";'; then
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" php -r 'echo FFI::cdef("const char *vips_version_string(void);", "libvips.so.42")->vips_version_string(), "\n";'; then
             echo "::error::FFI libvips.so.42 check failed"
             exit 1
           fi
-          if ! docker run --rm -v "${GITHUB_WORKSPACE}/extras/php_test.php:/tmp/php_test.php:ro" "$TEST_TAG" php /tmp/php_test.php | grep -q "Script execution complete."; then
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" -v "${GITHUB_WORKSPACE}/extras/php_test.php:/tmp/php_test.php:ro" "$TEST_TAG" php /tmp/php_test.php | grep -q "Script execution complete."; then
             echo "::error::extras/php_test.php check failed"
             exit 1
           fi
@@ -356,9 +364,13 @@ jobs:
         env:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
         run: |
+          ENTRYPOINT_ARGS=()
+          if [ "$VARIANT" = "v2" ]; then
+            ENTRYPOINT_ARGS=(--entrypoint "")
+          fi
           echo "::group::Testing directory permissions"
           for dir in /tmp /var/www /var/www/html; do
-            if ! docker run --rm "$TEST_TAG" sh -c "test -d $dir && [ -w $dir ]" 2>&1; then
+            if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" sh -c "test -d $dir && [ -w $dir ]" 2>&1; then
               echo "::error::Directory $dir either doesn't exist or is not writable"
               exit 1
             fi
@@ -432,8 +444,12 @@ jobs:
         env:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
         run: |
+          ENTRYPOINT_ARGS=()
+          if [ "$VARIANT" = "v2" ]; then
+            ENTRYPOINT_ARGS=(--entrypoint "")
+          fi
           echo "::group::Testing PHP-FPM"
-          if ! docker run --rm "$TEST_TAG" php-fpm --version 2>&1 | tee fpm-version.txt; then
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" php-fpm --version 2>&1 | tee fpm-version.txt; then
             echo "::error::Failed to run php-fpm --version"
             cat fpm-version.txt || true
             exit 1
@@ -446,8 +462,12 @@ jobs:
         env:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
         run: |
+          ENTRYPOINT_ARGS=()
+          if [ "$VARIANT" = "v2" ]; then
+            ENTRYPOINT_ARGS=(--entrypoint "")
+          fi
           echo "::group::Testing Apache"
-          if ! docker run --rm "$TEST_TAG" apache2 -v 2>&1 | tee apache-version.txt; then
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" apache2 -v 2>&1 | tee apache-version.txt; then
             echo "::error::Failed to run apache2 -v"
             cat apache-version.txt || true
             exit 1

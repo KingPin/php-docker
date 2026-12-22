@@ -3,7 +3,7 @@ name: Documentation CI
 on:
   push:
     branches:
-      - '**'
+      - 'main'
     paths:
       - '**.md'
       - 'docs/**'

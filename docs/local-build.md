@@ -246,7 +246,7 @@ chmod +x s6-services/worker/run
 ```
 
 > **Note:** Both `#!/command/with-contenv sh` (s6-overlay v3 native path) and `#!/usr/bin/with-contenv sh` (compatibility symlink) work in v2 images.
-
+>
 > **One-shot CLI commands on `fpm-v2` / `apache-v2`:** Because `ENTRYPOINT ["/init"]` starts the supervised web daemon before executing `CMD`, prefer the `cli-v2` image (or pass `--entrypoint ""`) for one-off commands like `composer install` or database migrations.
 
 Dockerfile:
