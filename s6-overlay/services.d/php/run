@@ -1,4 +1,5 @@
-#!/bin/sh
+#!/command/with-contenv sh
+# shellcheck shell=sh
 
 # This script determines how to start the PHP service based on the image type
 
@@ -20,7 +21,7 @@ case "$PHP_TYPE" in
     # For CLI, we just execute a long-running command or wait
     # This is typically handled by the CMD instruction and not S6
     echo "Running in CLI mode - service management handled by CMD"
-    sleep infinity
+    exec sleep infinity
     ;;
     
   "fpm")
@@ -38,6 +39,6 @@ case "$PHP_TYPE" in
     
   *)
     echo "Unknown PHP type: ${PHP_TYPE}, defaulting to CLI mode"
-    sleep infinity
+    exec sleep infinity
     ;;
 esac
