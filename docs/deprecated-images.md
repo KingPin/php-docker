@@ -98,7 +98,7 @@ This document lists PHP versions that are **no longer actively built** but remai
 docker pull kingpin/php-docker:8.2-fpm-alpine
 
 # New (recommended)
-docker pull kingpin/php-docker:8.6-fpm-alpine
+docker pull kingpin/php-docker:8.5-fpm-alpine
 ```
 
 ### From PHP 7.x → PHP 8.3 or newer
@@ -122,7 +122,7 @@ docker pull kingpin/php-docker:8.6-fpm-alpine
 docker pull kingpin/php-docker:7-fpm-alpine
 
 # New (recommended)
-docker pull kingpin/php-docker:8.6-fpm-alpine
+docker pull kingpin/php-docker:8.5-fpm-alpine
 ```
 
 ### From PHP 8.1 → PHP 8.3 or newer
@@ -143,7 +143,7 @@ docker pull kingpin/php-docker:8.6-fpm-alpine
 docker pull kingpin/php-docker:8.1-fpm-alpine
 
 # New (recommended)
-docker pull kingpin/php-docker:8.6-fpm-alpine
+docker pull kingpin/php-docker:8.5-fpm-alpine
 ```
 
 ### Docker Compose Migration
@@ -157,7 +157,7 @@ services:
 # After (recommended)
 services:
   app:
-    image: kingpin/php-docker:8.6-fpm-alpine
+    image: kingpin/php-docker:8.5-fpm-alpine
 ```
 
 ### Kubernetes/Helm Migration
@@ -171,7 +171,7 @@ containers:
 # After (recommended)
 containers:
   - name: app
-    image: kingpin/php-docker:8.6-fpm-alpine
+    image: kingpin/php-docker:8.5-fpm-alpine
 ```
 
 ## Long-Term Availability
@@ -203,11 +203,11 @@ docker pull kingpin/php-docker:8.1-fpm-alpine
 - Updates to PHP extensions
 - Bug fixes
 
-**For production use**, we strongly recommend migrating to actively supported versions (PHP 8.3–8.6).
+**For production use**, we strongly recommend migrating to actively supported versions (PHP 8.3–8.5).
 
 ## Support Policy
 
-- **Active Builds**: PHP 8.3, 8.4, 8.5, 8.6 (receive regular updates)
+- **Active Builds**: PHP 8.3, 8.4, 8.5 (receive regular updates)
 - **Scheduled for Deprecation**: PHP 8.3 — removed after 2027-12-31 when upstream security support ends
 - **Deprecated**: PHP 7.x, 8.0, 8.1, and 8.2 (images frozen, no updates)
 - **Removed**: None (all previously published images remain available)
@@ -221,7 +221,6 @@ PHP versions are removed from the build matrix when [upstream security support](
 | 8.3     | 2027-12-31             | After 2027-12-31            |
 | 8.4     | 2028-12-31             | After 2028-12-31            |
 | 8.5     | 2029-12-31             | After 2029-12-31            |
-| 8.6     | 2030-12-31             | After 2030-12-31            |
 
 **If you're pinned to `8.3-*` tags**, plan to migrate to 8.4 or newer before end of 2027. Review the [PHP 8.4 migration guide](https://www.php.net/manual/en/migration84.php) for breaking changes.
 
@@ -250,7 +249,7 @@ If you need assistance migrating from deprecated versions:
 
 - **November 2024**: Announcement of deprecation plan
 - **January 2025**: Last builds for PHP 7.x and 8.1
-- **December 2026**: Last builds for PHP 8.2; PHP 8.6 added
+- **December 2026**: Last builds for PHP 8.2 (PHP 8.6 deferred until upstream PECL releases catch up)
 - **Ongoing**: Images remain available in registries indefinitely
 
 ---

@@ -9,15 +9,15 @@ Multi-architecture PHP Docker images with extensive extensions for modern web de
 
 ## 🎯 Which Image Should I Use?
 
-**New projects or need process supervision?** → Use **v2** images (e.g., `8.6-fpm-alpine-v2`)  
-**Existing deployments or maximum compatibility?** → Use **v1** images (e.g., `8.6-fpm-alpine`)
+**New projects or need process supervision?** → Use **v2** images (e.g., `8.5-fpm-alpine-v2`)  
+**Existing deployments or maximum compatibility?** → Use **v1** images (e.g., `8.5-fpm-alpine`)
 
 See [v1 vs v2 comparison](#v1-vs-v2-comparison) below for details.
 
 ## Features
 
 - **Multi-Architecture Support**: Works on `amd64`, `arm64/aarch64` and `arm32v7/armhf` platforms
-- **Multiple PHP Versions**: PHP 8.3, 8.4, 8.5, and 8.6 (actively built); PHP 7.x, 8.0, 8.1, and 8.2 deprecated. PHP 8.3 is scheduled for removal after 2027-12-31 when upstream security support ends — see [deprecation schedule](#deprecation-schedule).
+- **Multiple PHP Versions**: PHP 8.3, 8.4, and 8.5 (actively built); PHP 7.x, 8.0, 8.1, and 8.2 deprecated. PHP 8.3 is scheduled for removal after 2027-12-31 when upstream security support ends — see [deprecation schedule](#deprecation-schedule). PHP 8.6 is deferred until upstream PECL extensions (`redis`, `memcached`, `imagick`, `imap`, `yaml`) tag PHP 8.6-compatible releases.
 - **Multiple Server Types**: CLI, FPM, and Apache
 - **Base OS Options**: Alpine (lightweight) and Debian (v1: Bookworm, v2: Trixie with Bookworm-compatible tags)
 - **Extensive Extensions**: 30+ PHP extensions pre-installed
@@ -75,7 +75,7 @@ The following environment variables are applied at container startup by the s6-o
 ### Example usage
 
 ```bash
-docker run -e PHP_MEMORY_LIMIT=512M -e PHP_MAX_EXECUTION_TIME=600 kingpin/php-docker:8.6-fpm-alpine-v2
+docker run -e PHP_MEMORY_LIMIT=512M -e PHP_MAX_EXECUTION_TIME=600 kingpin/php-docker:8.5-fpm-alpine-v2
 ```
 
 ## 🚀 Quick Start
@@ -84,26 +84,26 @@ docker run -e PHP_MEMORY_LIMIT=512M -e PHP_MAX_EXECUTION_TIME=600 kingpin/php-do
 
 ```bash
 # Run PHP CLI
-docker run --rm kingpin/php-docker:8.6-cli-alpine php -v
+docker run --rm kingpin/php-docker:8.5-cli-alpine php -v
 
 # Run with your code mounted
-docker run --rm -v $(pwd):/app -w /app kingpin/php-docker:8.6-cli-alpine php script.php
+docker run --rm -v $(pwd):/app -w /app kingpin/php-docker:8.5-cli-alpine php script.php
 
 # Start PHP-FPM server
-docker run -d -p 9000:9000 -v $(pwd):/var/www/html kingpin/php-docker:8.6-fpm-alpine
+docker run -d -p 9000:9000 -v $(pwd):/var/www/html kingpin/php-docker:8.5-fpm-alpine
 ```
 
 ### v2 (Modern/Supervised)
 
 ```bash
 # Run PHP CLI with s6-overlay
-docker run --rm kingpin/php-docker:8.6-cli-alpine-v2 php -v
+docker run --rm kingpin/php-docker:8.5-cli-alpine-v2 php -v
 
 # Run with your code mounted
-docker run --rm -v $(pwd):/app -w /app kingpin/php-docker:8.6-cli-alpine-v2 php script.php
+docker run --rm -v $(pwd):/app -w /app kingpin/php-docker:8.5-cli-alpine-v2 php script.php
 
 # Start PHP-FPM with s6 supervision
-docker run -d -p 9000:9000 -v $(pwd):/var/www/html kingpin/php-docker:8.6-fpm-alpine-v2
+docker run -d -p 9000:9000 -v $(pwd):/var/www/html kingpin/php-docker:8.5-fpm-alpine-v2
 ```
 
 ## v1 vs v2 Comparison
@@ -218,27 +218,27 @@ These images are designed with security in mind:
 
 1. **Run CLI tasks as non-root when possible** (for `fpm-v2`/`apache-v2` daemons, keep PID 1 as `root` so s6-overlay can manage services):
    ```bash
-   docker run --rm --user 1000:1000 kingpin/php-docker:8.6-cli-alpine-v2 php script.php
+   docker run --rm --user 1000:1000 kingpin/php-docker:8.5-cli-alpine-v2 php script.php
    ```
 
 2. **Use read-only volumes when possible**
    ```bash
-   docker run -v $(pwd)/config:/app/config:ro kingpin/php-docker:8.6-cli-alpine
+   docker run -v $(pwd)/config:/app/config:ro kingpin/php-docker:8.5-cli-alpine
    ```
 
 3. **Limit capabilities**: Drop unnecessary capabilities
    ```bash
-   docker run --cap-drop ALL --cap-add NET_BIND_SERVICE kingpin/php-docker:8.6-apache-bookworm
+   docker run --cap-drop ALL --cap-add NET_BIND_SERVICE kingpin/php-docker:8.5-apache-bookworm
    ```
 
 4. **Set memory and CPU limits**
    ```bash
-   docker run --memory="256m" --cpus="0.5" kingpin/php-docker:8.6-fpm-alpine
+   docker run --memory="256m" --cpus="0.5" kingpin/php-docker:8.5-fpm-alpine
    ```
 
 5. **Use secrets management for sensitive data**
    ```bash
-   docker run --secret db_password kingpin/php-docker:8.6-cli-alpine
+   docker run --secret db_password kingpin/php-docker:8.5-cli-alpine
    ```
 
 6. **Regularly update images** to get the latest security patches
@@ -254,7 +254,7 @@ docker run \
   -e PHP_OPCACHE_MEMORY_CONSUMPTION=256 \
   -e PHP_OPCACHE_MAX_ACCELERATED_FILES=20000 \
   -e PHP_OPCACHE_INTERNED_STRINGS_BUFFER=32 \
-  kingpin/php-docker:8.6-fpm-alpine-v2
+  kingpin/php-docker:8.5-fpm-alpine-v2
 ```
 
 ### PHP-FPM Tuning (for FPM variants)
@@ -275,7 +275,7 @@ pm.max_requests = 500
 ```bash
 docker run \
   -e PHP_MEMORY_LIMIT=128M \
-  kingpin/php-docker:8.6-fpm-alpine-v2
+  kingpin/php-docker:8.5-fpm-alpine-v2
 ```
 
 ### JIT Configuration (PHP 8.0+)
@@ -309,8 +309,8 @@ All registries have identical image content and tags.
 
 ### Tag Format
 
-- **v1 images**: `{php-version}-{type}-{os}` (e.g., `8.6-fpm-alpine`)
-- **v2 images**: `{php-version}-{type}-{os}-v2` (e.g., `8.6-fpm-alpine-v2`)
+- **v1 images**: `{php-version}-{type}-{os}` (e.g., `8.5-fpm-alpine`)
+- **v2 images**: `{php-version}-{type}-{os}-v2` (e.g., `8.5-fpm-alpine-v2`)
 
 ### Current Supported Images
 
@@ -318,11 +318,6 @@ Both v1 and v2 variants are available for all combinations below:
 
 | PHP Version | Type   | OS       | v1 Tag Example        | v2 Tag Example           |
 |-------------|--------|----------|-----------------------|--------------------------|
-| 8.6         | CLI    | Alpine   | `8.6-cli-alpine`      | `8.6-cli-alpine-v2`      |
-| 8.6         | CLI    | Bookworm | `8.6-cli-bookworm`    | `8.6-cli-bookworm-v2`    |
-| 8.6         | FPM    | Alpine   | `8.6-fpm-alpine`      | `8.6-fpm-alpine-v2`      |
-| 8.6         | FPM    | Bookworm | `8.6-fpm-bookworm`    | `8.6-fpm-bookworm-v2`    |
-| 8.6         | Apache | Bookworm | `8.6-apache-bookworm` | `8.6-apache-bookworm-v2` |
 | 8.5         | CLI    | Alpine   | `8.5-cli-alpine`      | `8.5-cli-alpine-v2`      |
 | 8.5         | CLI    | Bookworm | `8.5-cli-bookworm`    | `8.5-cli-bookworm-v2`    |
 | 8.5         | FPM    | Alpine   | `8.5-fpm-alpine`      | `8.5-fpm-alpine-v2`      |
@@ -350,7 +345,6 @@ PHP versions are removed from the build matrix when upstream security support en
 | 8.3     | 2027-12-31             | After 2027-12-31 |
 | 8.4     | 2028-12-31             | After 2028-12-31 |
 | 8.5     | 2029-12-31             | After 2029-12-31 |
-| 8.6     | 2030-12-31             | After 2030-12-31 |
 
 If you're pinned to a `8.3-*` tag, plan to bump to 8.4 or newer before the end of 2027.
 
@@ -378,15 +372,15 @@ The following tags are deprecated and will not be built going forward, but remai
   - `8.2-fpm-alpine`, `8.2-fpm-bookworm`, `8.2-fpm-alpine-v2`, `8.2-fpm-bookworm-v2`, `8.2-fpm-trixie-v2`
   - `8.2-apache-bookworm`, `8.2-apache-bookworm-v2`, `8.2-apache-trixie-v2`
 
-> **Important:** These versions are deprecated. Please upgrade to an actively-supported PHP version (8.3–8.6) for security and performance.
+> **Important:** These versions are deprecated. Please upgrade to an actively-supported PHP version (8.3–8.5) for security and performance.
 
 ## 📊 Image Sizes
 
 Exact compressed and unpacked sizes vary by PHP version, base OS, and CPU architecture (images bundle Ghostscript, ImageMagick, libvips, ICU, Composer, Git, and 30+ PHP extensions; v2 adds ~2–3 MB for `s6-overlay`). To check exact sizes for a tag:
 
 ```bash
-docker buildx imagetools inspect --raw kingpin/php-docker:8.6-fpm-alpine | jq .
-docker images kingpin/php-docker:8.6-fpm-alpine
+docker buildx imagetools inspect --raw kingpin/php-docker:8.5-fpm-alpine | jq .
+docker images kingpin/php-docker:8.5-fpm-alpine
 ```
 
 ## Pre-installed PHP Extensions
@@ -439,7 +433,7 @@ docker images kingpin/php-docker:8.6-fpm-alpine
 ### Basic usage with Docker
 
 ```bash
-docker run -d --name php-app kingpin/php-docker:8.6-cli-alpine php -v
+docker run -d --name php-app kingpin/php-docker:8.5-cli-alpine php -v
 ```
 
 ### With Docker Compose
@@ -447,7 +441,7 @@ docker run -d --name php-app kingpin/php-docker:8.6-cli-alpine php -v
 ```yaml
 services:
   php-fpm:
-    image: kingpin/php-docker:8.6-fpm-alpine
+    image: kingpin/php-docker:8.5-fpm-alpine
     volumes:
       - ./src:/var/www/html
     networks:
@@ -474,7 +468,7 @@ For detailed WordPress setup instructions, visit our [guide](https://sumguy.com/
 You can build custom images based on these by extending the Dockerfile:
 
 ```dockerfile
-FROM kingpin/php-docker:8.6-fpm-alpine
+FROM kingpin/php-docker:8.5-fpm-alpine
 
 # Add your custom configurations
 COPY custom-php.ini /usr/local/etc/php/conf.d/
@@ -504,7 +498,7 @@ The following PHP versions are **no longer actively built** but remain available
 - Available tags: `8.2-cli-alpine`, `8.2-fpm-alpine`, `8.2-apache-bookworm`, `8.2-fpm-trixie-v2`, etc.
 
 **Migration Path:**
-- Upgrade to an actively-supported PHP version (8.3–8.6) for continued security updates and new builds
+- Upgrade to an actively-supported PHP version (8.3–8.5) for continued security updates and new builds
 - See [migration guide](docs/migration.md) for upgrade assistance
 - Existing images will remain available in Docker Hub, GHCR, and Quay.io
 

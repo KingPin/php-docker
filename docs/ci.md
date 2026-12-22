@@ -8,8 +8,8 @@ This repository uses GitHub Actions to build, test, scan, and publish multi-arch
 
 ### Pipeline Behavior
 
-- **Pull requests**: Build and smoke-test `amd64` only for newest + oldest PHP (`8.6` and `8.3`); no publishing.
-- **`workflow_dispatch` (default `publish: false`)**: Build and smoke-test native `amd64` + `arm64` across all active versions (`8.6`, `8.5`, `8.4`, `8.3`); no publishing.
+- **Pull requests**: Build and smoke-test `amd64` only for newest + oldest PHP (`8.5` and `8.3`); no publishing.
+- **`workflow_dispatch` (default `publish: false`)**: Build and smoke-test native `amd64` + `arm64` across all active versions (`8.5`, `8.4`, `8.3`); no publishing.
 - **`push` to `main`, weekly schedule (Tuesday 03:00 UTC), or `workflow_dispatch` with `publish: true` on `main`**: Build `amd64`, `arm64`, and `arm/v7`, smoke-test native runners (`amd64` + `arm64`), scan `amd64` with Trivy, stage per-arch digests on GHCR, and assemble final multi-arch manifests on all three registries.
 
 ## Workflow: `docker-ci.yml`
@@ -18,7 +18,7 @@ The unified workflow handles both v1 and v2 variants across three jobs: `setup`,
 
 ### 1. `setup`
 
-- Emits two flat JSON matrices (`build_matrix` and `publish_matrix`) from `FULL_VERSIONS` (`["8.6","8.5","8.4","8.3"]`), skipping `apache` on `alpine` and `v2` on `bookworm`, plus explicit `v2`/`trixie` rows.
+- Emits two flat JSON matrices (`build_matrix` and `publish_matrix`) from `FULL_VERSIONS` (`["8.5","8.4","8.3"]`), skipping `apache` on `alpine` and `v2` on `bookworm`, plus explicit `v2`/`trixie` rows.
 - Computes `should_publish` (`true` only on `refs/heads/main` for `push`, `schedule`, or `workflow_dispatch` with `publish: true`).
 - Resolves the latest non-draft, non-prerelease `s6-overlay` `v3.*` release tag from GitHub.
 
@@ -84,8 +84,8 @@ Published tags follow this format:
 **v2:** `{php-version}-{type}-{os}-v2` (with `{php-version}-{type}-bookworm-v2` aliased to the Trixie-built manifest)
 
 Examples:
-- `8.6-fpm-alpine` (v1)
-- `8.6-fpm-alpine-v2` (v2)
+- `8.5-fpm-alpine` (v1)
+- `8.5-fpm-alpine-v2` (v2)
 - `8.3-cli-bookworm` (v1)
 - `8.3-cli-bookworm-v2` (v2)
 

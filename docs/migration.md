@@ -19,8 +19,8 @@ All v2 Debian images now use Trixie as the base, with multiple compatible tags:
 
 ```bash
 # These both reference the SAME trixie-built image:
-kingpin/php-docker:8.6-fpm-trixie-v2      # Explicit trixie tag
-kingpin/php-docker:8.6-fpm-bookworm-v2    # Backward-compatible alias
+kingpin/php-docker:8.5-fpm-trixie-v2      # Explicit trixie tag
+kingpin/php-docker:8.5-fpm-bookworm-v2    # Backward-compatible alias
 ```
 
 > **Note:** v2 only publishes `*-trixie-v2` and `*-bookworm-v2` aliases. No `*-bullseye-v2` aliases are created — projects pinned to a v1 bullseye tag should migrate to bookworm-v2 (or trixie-v2 directly).
@@ -83,7 +83,7 @@ If you encounter issues:
 2. **Use v1 images** (still on Bookworm):
    ```bash
    # v1 images remain on Debian Bookworm
-   docker pull kingpin/php-docker:8.6-fpm-bookworm
+   docker pull kingpin/php-docker:8.5-fpm-bookworm
    ```
 
 3. **Report the issue**:
@@ -167,11 +167,11 @@ Start by testing v2 images in development or staging:
 
 ```bash
 # Pull v2 image
-docker pull kingpin/php-docker:8.6-fpm-alpine-v2
+docker pull kingpin/php-docker:8.5-fpm-alpine-v2
 
 # Test your application
 docker run --rm -v $(pwd):/var/www/html \
-  kingpin/php-docker:8.6-fpm-alpine-v2 php -v
+  kingpin/php-docker:8.5-fpm-alpine-v2 php -v
 ```
 
 ### Step 2: Update docker-compose.yml
@@ -182,14 +182,14 @@ Change image tags from v1 to v2:
 # Before (v1)
 services:
   php-fpm:
-    image: kingpin/php-docker:8.6-fpm-alpine
+    image: kingpin/php-docker:8.5-fpm-alpine
     volumes:
       - ./src:/var/www/html
 
 # After (v2)
 services:
   php-fpm:
-    image: kingpin/php-docker:8.6-fpm-alpine-v2
+    image: kingpin/php-docker:8.5-fpm-alpine-v2
     volumes:
       - ./src:/var/www/html
 ```
@@ -217,11 +217,11 @@ Both v1 and v2 use the same directory structure and permissions, but verify:
 
 ```bash
 # Check directory permissions
-docker run --rm kingpin/php-docker:8.6-fpm-alpine-v2 \
+docker run --rm kingpin/php-docker:8.5-fpm-alpine-v2 \
   ls -la /var/www/html /tmp
 
 # Verify PHP configuration
-docker run --rm kingpin/php-docker:8.6-fpm-alpine-v2 \
+docker run --rm kingpin/php-docker:8.5-fpm-alpine-v2 \
   php --ini
 ```
 
@@ -271,7 +271,7 @@ For production deployments, use a staged rollout:
 # Applied at startup in v2 images only:
 docker run -e PHP_MEMORY_LIMIT=512M \
   -e PHP_MAX_EXECUTION_TIME=600 \
-  kingpin/php-docker:8.6-fpm-alpine-v2
+  kingpin/php-docker:8.5-fpm-alpine-v2
 ```
 
 ### Volume Mounts
@@ -290,7 +290,7 @@ Pre-installed extensions are identical between v1 and v2. Note that the archived
 
 ```bash
 # Same extensions available
-docker run --rm kingpin/php-docker:8.6-cli-alpine-v2 php -m
+docker run --rm kingpin/php-docker:8.5-cli-alpine-v2 php -m
 ```
 
 ### User and Permissions
@@ -298,7 +298,7 @@ docker run --rm kingpin/php-docker:8.6-cli-alpine-v2 php -m
 Both variants default to `root` at container start. In v2, PID 1 (`/init`) must run as `root` for s6-overlay supervision and runtime `.ini` generation (`php-fpm` and `apache2` drop worker privileges), and `appuser` (UID 1000) is pre-created owning `/var/www/html`. You can pass `--user 1000:1000` for one-shot CLI runs (`cli` or `cli-v2`, where `10-php-config` skips writing `.ini` files when `conf.d` is read-only):
 
 ```bash
-docker run --rm --user 1000:1000 kingpin/php-docker:8.6-cli-alpine-v2 whoami
+docker run --rm --user 1000:1000 kingpin/php-docker:8.5-cli-alpine-v2 whoami
 # Output: appuser
 ```
 
@@ -312,10 +312,10 @@ docker run --rm --user 1000:1000 kingpin/php-docker:8.6-cli-alpine-v2 whoami
 
 ```bash
 # Don't do this with v2:
-docker run --entrypoint /bin/sh kingpin/php-docker:8.6-fpm-alpine-v2
+docker run --entrypoint /bin/sh kingpin/php-docker:8.5-fpm-alpine-v2
 
 # Instead, use CMD:
-docker run --rm kingpin/php-docker:8.6-fpm-alpine-v2 sh -c "php -v"
+docker run --rm kingpin/php-docker:8.5-fpm-alpine-v2 sh -c "php -v"
 ```
 
 ### Issue: Custom Scripts Not Running
@@ -329,7 +329,7 @@ docker run --rm kingpin/php-docker:8.6-fpm-alpine-v2 sh -c "php -v"
 Example Dockerfile:
 
 ```dockerfile
-FROM kingpin/php-docker:8.6-fpm-alpine-v2
+FROM kingpin/php-docker:8.5-fpm-alpine-v2
 
 # Add init script
 COPY my-init-script.sh /etc/cont-init.d/99-my-init
@@ -375,7 +375,7 @@ chmod +x s6-services/myworker/run
 Then in your Dockerfile:
 
 ```dockerfile
-FROM kingpin/php-docker:8.6-fpm-alpine-v2
+FROM kingpin/php-docker:8.5-fpm-alpine-v2
 COPY s6-services/ /etc/services.d/
 ```
 
@@ -414,7 +414,7 @@ If you encounter issues, rolling back is simple:
 # Change tag back to v1
 services:
   php-fpm:
-    image: kingpin/php-docker:8.6-fpm-alpine  # Remove -v2 suffix
+    image: kingpin/php-docker:8.5-fpm-alpine  # Remove -v2 suffix
 ```
 
 Then redeploy:

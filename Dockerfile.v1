@@ -1,7 +1,7 @@
-ARG VERSION=8.6-cli-alpine
+ARG VERSION=8.5-cli-alpine
 FROM php:${VERSION}
 ARG TARGETARCH
-ARG PHPVERSION=8.6
+ARG PHPVERSION=8.5
 ARG BASEOS=alpine
 
 # Set environment variables
