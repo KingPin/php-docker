@@ -41,11 +41,14 @@ on:
 
 concurrency:
   group: docker-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   setup:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
     outputs:
       build_matrix: ${{ steps.matrix.outputs.build_matrix }}
       publish_matrix: ${{ steps.matrix.outputs.publish_matrix }}
@@ -155,6 +158,7 @@ jobs:
   build:
     needs: setup
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.qemu && 180 || 45 }}
     permissions:
       contents: read
       security-events: write
@@ -238,7 +242,7 @@ jobs:
           load: true
           platforms: ${{ matrix.platform }}
           cache-from: type=gha,scope=${{ steps.vars.outputs.CACHE_SCOPE }}
-          cache-to: type=gha,mode=max,scope=${{ steps.vars.outputs.CACHE_SCOPE }}
+          cache-to: ${{ needs.setup.outputs.should_publish != 'true' && format('type=gha,mode=max,scope={0}', steps.vars.outputs.CACHE_SCOPE) || '' }}
           build-args: |
             VERSION=${{ steps.vars.outputs.VERSION }}
             PHPVERSION=${{ matrix.php-version }}
@@ -457,6 +461,7 @@ jobs:
       # than gated on (we can't patch faster than upstream rebuilds).
       # ignore-unfixed: true filters out advisories with no upstream fix.
       - name: Trivy vulnerability scan
+        id: trivy
         if: matrix.arch == 'amd64'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -469,7 +474,8 @@ jobs:
           output: 'trivy-results-${{ matrix.variant }}-${{ matrix.php-version }}-${{ matrix.php-type }}-${{ matrix.php-base }}.sarif'
 
       - name: Upload Trivy results
-        if: matrix.arch == 'amd64' && always()
+        if: matrix.arch == 'amd64' && steps.trivy.outcome == 'success'
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: 'trivy-results-${{ matrix.variant }}-${{ matrix.php-version }}-${{ matrix.php-type }}-${{ matrix.php-base }}.sarif'
@@ -539,6 +545,7 @@ jobs:
       && needs.setup.result == 'success'
       && needs.setup.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write

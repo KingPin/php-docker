@@ -7,13 +7,22 @@ on:
     paths:
       - '**.md'
       - 'docs/**'
+      - '.markdownlint.json'
+      - '.github/markdown-link-check-config.json'
+      - '.github/workflows/docs-ci.yml'
   pull_request:
     branches:
       - '**'
     paths:
       - '**.md'
       - 'docs/**'
+      - '.markdownlint.json'
+      - '.github/markdown-link-check-config.json'
+      - '.github/workflows/docs-ci.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: docs-ci-${{ github.ref }}
@@ -23,7 +32,8 @@ jobs:
   markdown-lint:
     runs-on: ubuntu-latest
     name: Markdown Lint
-    
+    timeout-minutes: 10
+
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -44,7 +54,8 @@ jobs:
     runs-on: ubuntu-latest
     name: Check Links
     continue-on-error: true
-    
+    timeout-minutes: 10
+
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -61,23 +72,3 @@ jobs:
         if: success()
         run: |
           echo "✅ Link checking passed"
-
-  docs-summary:
-    runs-on: ubuntu-latest
-    name: Docs CI Summary
-    needs: [markdown-lint, link-checker]
-    if: always()
-    
-    steps:
-      - name: Check job results
-        run: |
-          if [ "${{ needs.markdown-lint.result }}" = "success" ] && [ "${{ needs.link-checker.result }}" = "success" ]; then
-            echo "✅ All documentation checks passed"
-            exit 0
-          elif [ "${{ needs.link-checker.result }}" = "failure" ]; then
-            echo "⚠️ Link checker failed (non-blocking)"
-            exit 0
-          else
-            echo "❌ Documentation checks failed"
-            exit 1
-          fi

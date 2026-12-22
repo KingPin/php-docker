@@ -50,7 +50,7 @@ Runs when `should_publish == 'true'` with `!cancelled() && needs.setup.result ==
 
 ## Supporting Workflows
 
-- **`auto-rerun-flakes.yml`**: Triggers via `workflow_run` when `Docker CI (v1 + v2)` finishes with `failure` and `run_attempt < 3`, calling `gh run rerun --failed` to retry only failed jobs.
+- **`auto-rerun-flakes.yml`**: Triggers via `workflow_run` when `Docker CI (v1 + v2)` finishes with `failure` and `run_attempt < 3`. Skips auto-rerun when more than 10 jobs failed (systemic outage guard); otherwise calls `gh run rerun --failed` to retry only failed jobs.
 - **`ghcr-prune.yml`**: Weekly (Wednesday 05:00 UTC) cleanup of untagged GHCR staging digests older than 28 days via `dataaxiom/ghcr-cleanup-action@v1` (supports `workflow_dispatch` `dry-run`).
 - **`docs-ci.yml`**: Runs `markdownlint-cli2-action` (blocking) and `markdown-link-check` (`continue-on-error: true`, non-blocking) on Markdown changes.
 
