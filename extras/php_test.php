@@ -198,7 +198,7 @@ print_line("Redis", extension_loaded('redis') ? "Installed" : "Not Installed");
 print_line("Memcached", extension_loaded('memcached') ? "Installed" : "Not Installed");
 print_line("MongoDB", extension_loaded('mongodb') ? "Installed" : "Not Installed");
 print_line("AMQP (RabbitMQ)", extension_loaded('amqp') ? "Installed" : "Not Installed");
-print_line("Vips", extension_loaded('vips') ? "Installed" : "Not Installed");
+print_line("FFI (libvips v2+)", extension_loaded('ffi') ? "Installed" : "Not Installed");
 print_line("Zip", extension_loaded('zip') ? "Installed" : "Not Installed");
 print_line("YAML", extension_loaded('yaml') ? "Installed" : "Not Installed");
 print_line("OPcache", extension_loaded('Zend OPcache') ? "Installed" : "Not Installed");

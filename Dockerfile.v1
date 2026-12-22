@@ -18,10 +18,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked,id=apt-$BASEOS \
         mv /etc/apt/apt.conf.d/docker-clean /tmp/docker-clean.bak 2>/dev/null || true; \
         apt-get update && \
         apt-get -y upgrade && \
-        apt-get install -y --no-install-recommends curl git zip unzip ghostscript imagemagick optipng gifsicle pngcrush jpegoptim libjpeg-turbo-progs pngquant webp; \
+        apt-get install -y --no-install-recommends curl git zip unzip ghostscript imagemagick libvips-tools optipng gifsicle pngcrush jpegoptim libjpeg-turbo-progs pngquant webp; \
     elif [ "$BASEOS" = "alpine" ]; then \
         apk upgrade --no-cache && \
-        apk add --no-cache curl git zip unzip ghostscript imagemagick optipng gifsicle pngcrush jpegoptim libjpeg-turbo libjpeg-turbo-utils pngquant libwebp-tools; \
+        apk add --no-cache curl git zip unzip ghostscript imagemagick vips optipng gifsicle pngcrush jpegoptim libjpeg-turbo libjpeg-turbo-utils pngquant libwebp-tools; \
     fi && \
     retry 3 curl -sSLf -o /usr/local/bin/install-php-extensions \
         https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions && \
@@ -51,8 +51,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked,id=apt-$BASEOS \
         command -v pecl >/dev/null 2>&1; \
     fi && \
     retry 3 install-php-extensions \
-        amqp bcmath bz2 calendar ctype exif gd imagick imap intl ldap mbstring memcached mongodb \
-        mysqli opcache pdo_mysql pdo_pgsql pgsql redis snmp soap sockets tidy timezonedb uuid vips xsl yaml zip zstd ${EXTRA_EXTS} @composer && \
+        amqp bcmath bz2 calendar ctype exif ffi gd imagick imap intl ldap mbstring memcached mongodb \
+        mysqli opcache pdo_mysql pdo_pgsql pgsql redis snmp soap sockets tidy timezonedb uuid xsl yaml zip zstd ${EXTRA_EXTS} @composer && \
     if [ -f /tmp/docker-clean.bak ]; then \
         mv /tmp/docker-clean.bak /etc/apt/apt.conf.d/docker-clean; \
     fi

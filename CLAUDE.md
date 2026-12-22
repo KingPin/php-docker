@@ -60,6 +60,7 @@ Both delegate extension build/runtime library dependencies and cleanup to `insta
 - CI pulls base images through `mirror.gcr.io`, configured as a BuildKit registry mirror for `docker.io` in `docker-ci.yml`. Docker Hub and ECR Public both return 429s to the matrix's anonymous pull burst. Don't put `mirror.gcr.io` in `FROM` directly: it lazily caches blobs and returns "not found" on a miss, and only the mirror config falls back to Docker Hub
 - `install-php-extensions` download and execution both use `retry 3` with backoff
 - `php:8.6+` omits PEAR/PECL; both Dockerfiles pre-bootstrap it and fall back to `pear/pearweb_phars` on GitHub if `pear.php.net/install-pear-nozlib.phar` serves an empty response
+- `vips` PECL C extension (`php-vips-ext` 1.x) is archived and fails to build against Alpine 3.25+'s `libvips` (removed `vips_snprintf`); images ship PHP's bundled `ffi` extension + OS `libvips` (`jcupitt/vips` v2+ stack) instead
 
 ## Documentation Checks
 

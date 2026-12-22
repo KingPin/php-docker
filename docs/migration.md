@@ -286,7 +286,7 @@ Volume paths are identical:
 
 ### PHP Extensions
 
-All pre-installed extensions are identical between v1 and v2:
+Pre-installed extensions are identical between v1 and v2. Note that the archived `php-vips-ext` 1.x PECL extension has been replaced with PHP's bundled `ffi` extension plus system `libvips` (the official `jcupitt/vips` v2+ stack), because `php-vips-ext` no longer compiles against newer `libvips` releases (such as Alpine 3.25+):
 
 ```bash
 # Same extensions available

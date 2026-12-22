@@ -404,7 +404,7 @@ docker images kingpin/php-docker:8.6-fpm-alpine
 - gd (no AV1 encoder on ARM7)
 - imagick
 - exif
-- vips
+- ffi (with system libvips for `jcupitt/vips` v2+; replaces archived PECL `vips` 1.x)
 
 ### Performance & Caching
 - opcache
