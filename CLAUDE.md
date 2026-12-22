@@ -59,6 +59,7 @@ Both delegate extension build/runtime library dependencies and cleanup to `insta
 - BuildKit cache mounts: both Dockerfiles temporarily move `/etc/apt/apt.conf.d/docker-clean` aside during the cached `RUN` and restore it afterwards so `.deb` caching works; Alpine skips `apk update` and uses `--no-cache` directly
 - CI pulls base images through `mirror.gcr.io`, configured as a BuildKit registry mirror for `docker.io` in `docker-ci.yml`. Docker Hub and ECR Public both return 429s to the matrix's anonymous pull burst. Don't put `mirror.gcr.io` in `FROM` directly: it lazily caches blobs and returns "not found" on a miss, and only the mirror config falls back to Docker Hub
 - `install-php-extensions` download and execution both use `retry 3` with backoff
+- `php:8.6+` omits PEAR/PECL; both Dockerfiles pre-bootstrap it and fall back to `pear/pearweb_phars` on GitHub if `pear.php.net/install-pear-nozlib.phar` serves an empty response
 
 ## Documentation Checks
 
