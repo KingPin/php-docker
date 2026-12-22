@@ -89,7 +89,9 @@ function print_line($key, $value) {
     if ($is_cli) {
         echo $key_padded . ": " . $value . "\n";
     } else {
-        echo "<span class='key'>$key_padded</span>: $value\n";
+        $key_safe = htmlspecialchars($key_padded, ENT_QUOTES, 'UTF-8');
+        $val_safe = htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+        echo "<span class='key'>$key_safe</span>: $val_safe\n";
     }
 }
 

@@ -16,7 +16,7 @@ Deprecation policy: PHP versions are removed from the build matrix when upstream
 ./extras/test-build.sh v2 8.6-fpm-alpine    # tags as php-docker:8.6-fpm-alpine-v2
 ./extras/test-build.sh both 8.6-fpm-alpine   # builds both variants
 
-# v2 requires BuildKit (test-build.sh sets DOCKER_BUILDKIT=1 automatically)
+# Both Dockerfiles require BuildKit (test-build.sh sets DOCKER_BUILDKIT=1 automatically)
 
 # Smoke test installed extensions (php_test.php is not baked into the image — bind-mount it)
 docker run --rm -v "$(pwd)/extras/php_test.php:/app/php_test.php:ro" \
@@ -37,28 +37,28 @@ Key matrix rules:
 - Multi-arch production builds: linux/amd64, linux/arm64, linux/arm/v7
 - PR fast-path tests only newest + oldest PHP versions (currently 8.6 + 8.3); push/schedule runs the full matrix
 
-Trigger filtering: `docker-ci.yml` uses an **include-list** under `on.push.paths` and `on.pull_request.paths` so unrelated changes (other workflows, docs) don't fire the full matrix. When adding any file that affects the built image or build pipeline (new Dockerfile, file COPYed in by a Dockerfile, s6 service script, etc.), add it to BOTH the `push` and `pull_request` `paths:` blocks in the same commit.
+Trigger filtering: `docker-ci.yml` uses an **include-list** under `on.push.paths` and `on.pull_request.paths` (currently `Dockerfile.v1`, `Dockerfile.v2`, `s6-overlay/**`, `extras/retry.sh`, `extras/php_test.php`, `.github/workflows/docker-ci.yml`) so unrelated changes (other workflows, docs) don't fire the full matrix. When adding any file that affects the built image or build pipeline (new Dockerfile, file COPYed in by a Dockerfile, s6 service script, smoke test, etc.), add it to BOTH the `push` and `pull_request` `paths:` blocks in the same commit.
 
 ## Architecture: v1 vs v2
 
-**v1 (Dockerfile.v1)**: Simple single-stage build. No init system. Base images are Docker Hub official images (`php:<tag>`). Suited for single-process containers.
+**v1 (Dockerfile.v1)**: Simple single-stage build. No init system. Base images are Docker Hub official images (`php:<tag>`). Requires BuildKit (`COPY --chmod`, `RUN --mount=type=cache`). Suited for single-process containers.
 
-**v2 (Dockerfile.v2)**: s6-overlay for process supervision (version is configurable via the `S6_OVERLAY_VERSION` build arg; CI resolves the latest release from GitHub at build time, the Dockerfile default is currently `v3.2.1.0`). OCI labels. Handles Debian Trixie t64 library transitions. BuildKit required. Production multi-process workloads.
+**v2 (Dockerfile.v2)**: s6-overlay v3 for process supervision (CI resolves the latest non-draft, non-prerelease `v3.*` release from GitHub; `Dockerfile.v2` verifies `.sha256` checksums and extracts `s6-overlay-symlinks-noarch.tar.xz`; default is currently `v3.2.1.0`). OCI labels. Requires BuildKit. Production multi-process workloads.
 
-Both install 30+ PHP extensions via `install-php-extensions` (with retry/backoff logic) and include Composer, image optimization tools (gifsicle, jpegoptim, optipng, pngquant).
+Both delegate extension build/runtime library dependencies and cleanup to `install-php-extensions` (with `retry 3`), install image optimization tools (gifsicle, jpegoptim, optipng, pngquant, etc.), include Composer, and omit `mcrypt` on PHP 8.6+ (kept on 8.3–8.5).
 
 ## s6-overlay (v2 only)
 
-- `s6-overlay/cont-init.d/10-php-config` — applies PHP config from environment variables (PHP_MEMORY_LIMIT, PHP_UPLOAD_MAX_FILESIZE, etc.)
-- `s6-overlay/services.d/php/run` — auto-detects and starts php-fpm, apache, or sleep for cli
-- `s6-overlay/services.d/php/finish` — graceful shutdown
+- `s6-overlay/cont-init.d/10-php-config` — uses `#!/command/with-contenv sh`, applies PHP config from `PHP_*` env vars (with defaults), and skips gracefully when `/usr/local/etc/php/conf.d` is not writable (so `--user 1000:1000` works on `cli-v2`)
+- `s6-overlay/services.d/php/run` — uses `#!/command/with-contenv sh`, auto-detects and starts `php-fpm -F`, `apache2-foreground`, or `exec sleep infinity` for cli with full container env preserved
+- `s6-overlay/services.d/php/finish` — preserves clean exits (`0`) and normal `SIGTERM`/`SIGQUIT` stops, and calls `/run/s6/basedir/bin/halt` with the daemon exit code on unexpected crashes
 
 ## Platform-Specific Gotchas
 
-- ARM/v7: GD built without AVIF support (no AV1 on armv7)
-- Trixie (v2): requires t64 library name handling (`libavif-dev` vs `libavif-devt64`)
+- ARM/v7: GD built without AVIF support (`IPE_GD_WITHOUTAVIF=1`, no AV1 on armv7)
+- BuildKit cache mounts: both Dockerfiles temporarily move `/etc/apt/apt.conf.d/docker-clean` aside during the cached `RUN` and restore it afterwards so `.deb` caching works; Alpine skips `apk update` and uses `--no-cache` directly
 - CI pulls base images through `mirror.gcr.io`, configured as a BuildKit registry mirror for `docker.io` in `docker-ci.yml`. Docker Hub and ECR Public both return 429s to the matrix's anonymous pull burst. Don't put `mirror.gcr.io` in `FROM` directly: it lazily caches blobs and returns "not found" on a miss, and only the mirror config falls back to Docker Hub
-- install-php-extensions download has retry logic with exponential backoff
+- `install-php-extensions` download and execution both use `retry 3` with backoff
 
 ## Documentation Checks
 

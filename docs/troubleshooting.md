@@ -51,11 +51,11 @@ Or change ownership of mounted directory:
 sudo chown -R 1000:1000 ./project-dir
 ```
 
-For docker-compose:
+For docker-compose with **CLI** containers (keep PID 1 as `root` for `fpm-v2` / `apache-v2` so s6-overlay can supervise services):
 ```yaml
 services:
   php:
-    image: kingpin/php-docker:8.6-fpm-alpine-v2
+    image: kingpin/php-docker:8.6-cli-alpine-v2
     user: "1000:1000"  # Match your host UID:GID
     volumes:
       - ./src:/var/www/html
@@ -89,12 +89,13 @@ Common extensions not included by default:
 **Solution:** Increase memory limit:
 
 ```bash
-# Via environment variable
-docker run -e PHP_MEMORY_LIMIT=1G kingpin/php-docker:8.6-cli-alpine php script.php
+# Via environment variable (v2 images only)
+docker run -e PHP_MEMORY_LIMIT=1G kingpin/php-docker:8.6-cli-alpine-v2 php script.php
 
-# Or with docker-compose
+# Or with docker-compose (v2 images only)
 services:
   php:
+    image: kingpin/php-docker:8.6-fpm-alpine-v2
     environment:
       PHP_MEMORY_LIMIT: 1G
 ```
@@ -210,9 +211,9 @@ COPY my-service-run /etc/services.d/myservice/run
 RUN chmod +x /etc/services.d/myservice/run
 ```
 
-Init script must have proper shebang:
+Init script must have proper shebang (v3 native path; `/usr/bin/with-contenv` symlink is also included):
 ```bash
-#!/usr/bin/with-contenv sh
+#!/command/with-contenv sh
 echo "Running custom init"
 ```
 
@@ -228,7 +229,7 @@ mkdir -p s6-services/worker
 
 # Create run script
 cat > s6-services/worker/run <<'EOF'
-#!/usr/bin/with-contenv sh
+#!/command/with-contenv sh
 echo "Starting worker..."
 exec php /var/www/html/artisan queue:work --tries=3
 EOF

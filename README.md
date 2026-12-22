@@ -160,7 +160,7 @@ We maintain **two image variants** to support both existing users and modern use
 ✅ Easier to add background services and health checks
 ✅ Handles container signals properly
 
-> The container entrypoint runs as root (required for s6-overlay as PID 1), but a non-root `appuser` is pre-created. To run your app as this user, use `--user 1000:1000` or configure your orchestrator's security context.
+> The container entrypoint (`/init`) runs as `root` (required for s6-overlay supervision and runtime `.ini` generation; `php-fpm` and `apache2` drop worker privileges via their default configs). A non-root `appuser` (UID 1000) is pre-created and owns `/var/www/html`. Use `--user 1000:1000` only for one-shot CLI runs (`cli-v2`, where runtime `.ini` generation is skipped because `conf.d` is read-only) — not for `fpm-v2` or `apache-v2` daemon containers.
 
 **Cons:**
 
@@ -210,15 +210,15 @@ For more details, see [docs/ci.md](docs/ci.md).
 
 These images are designed with security in mind:
 
-- **Non-root User (v2)**: v2 images include a pre-created `appuser` (UID 1000) for running your application. The entrypoint runs as root for s6-overlay, but your app can run as appuser via `--user 1000:1000`. v1 images run as the base PHP image default (root)
+- **Non-root User (v2)**: v2 images pre-create `appuser` (UID 1000) owning `/var/www/html`. PID 1 (`/init`) runs as `root` for s6-overlay supervision (`php-fpm` and `apache2` drop worker privileges), while one-shot CLI runs can pass `--user 1000:1000` (runtime `.ini` writes are skipped automatically when `conf.d` is read-only). v1 images default to `root`.
 - **Limited Permissions (v2)**: `/var/www/html` directory has appropriate ownership and permissions
 - **Security Updates**: Images are regularly scanned for vulnerabilities via Trivy
 
 ### Security Best Practices
 
-1. **Never run as root**: Keep the default non-root user or specify your own
+1. **Run CLI tasks as non-root when possible** (for `fpm-v2`/`apache-v2` daemons, keep PID 1 as `root` so s6-overlay can manage services):
    ```bash
-   docker run --user 1001:1001 kingpin/php-docker:8.6-fpm-alpine
+   docker run --rm --user 1000:1000 kingpin/php-docker:8.6-cli-alpine-v2 php script.php
    ```
 
 2. **Use read-only volumes when possible**
@@ -247,14 +247,14 @@ These images are designed with security in mind:
 
 ### PHP OPcache Optimization
 
-OPcache is enabled by default. Optimize it further with these settings:
+OPcache is enabled by default. In **v2** images, configure it via environment variables (v1 images do not process `PHP_*` env vars; mount a custom `.ini` file in `/usr/local/etc/php/conf.d/` for v1):
 
 ```bash
 docker run \
   -e PHP_OPCACHE_MEMORY_CONSUMPTION=256 \
   -e PHP_OPCACHE_MAX_ACCELERATED_FILES=20000 \
   -e PHP_OPCACHE_INTERNED_STRINGS_BUFFER=32 \
-  kingpin/php-docker:8.6-fpm-alpine
+  kingpin/php-docker:8.6-fpm-alpine-v2
 ```
 
 ### PHP-FPM Tuning (for FPM variants)
@@ -270,12 +270,12 @@ pm.max_spare_servers = 15
 pm.max_requests = 500
 ```
 
-### Memory Optimization
+### Memory Optimization (v2 env var)
 
 ```bash
 docker run \
   -e PHP_MEMORY_LIMIT=128M \
-  kingpin/php-docker:8.6-fpm-alpine
+  kingpin/php-docker:8.6-fpm-alpine-v2
 ```
 
 ### JIT Configuration (PHP 8.0+)
@@ -382,17 +382,12 @@ The following tags are deprecated and will not be built going forward, but remai
 
 ## 📊 Image Sizes
 
-Approximate compressed sizes (vary by PHP version and platform):
+Exact compressed and unpacked sizes vary by PHP version, base OS, and CPU architecture (images bundle Ghostscript, ImageMagick, libvips, ICU, Composer, Git, and 30+ PHP extensions; v2 adds ~2–3 MB for `s6-overlay`). To check exact sizes for a tag:
 
-| Type   | OS        | v1 Size | v2 Size  |
-|--------|-----------|---------|----------|
-| CLI    | Alpine    | ~80MB   | ~83MB    |
-| CLI    | Bookworm  | ~140MB  | ~143MB   |
-| FPM    | Alpine    | ~85MB   | ~88MB    |
-| FPM    | Bookworm  | ~150MB  | ~153MB   |
-| Apache | Bookworm  | ~180MB  | ~183MB   |
-
-> v2 overhead is primarily the s6-overlay binaries (~2-3MB). Build dependencies are cleaned up to minimize image size.
+```bash
+docker buildx imagetools inspect --raw kingpin/php-docker:8.6-fpm-alpine | jq .
+docker images kingpin/php-docker:8.6-fpm-alpine
+```
 
 ## Pre-installed PHP Extensions
 
