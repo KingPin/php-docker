@@ -5,26 +5,12 @@ ARG PHPVERSION=8.5
 ARG BASEOS=alpine
 ARG S6_OVERLAY_VERSION=v3.2.3.2
 ARG TARGETARCH
-ARG BUILD_DATE
-ARG VCS_REF
 ARG VERSION
 
 # Set environment variables
 ENV DEBIAN_FRONTEND=noninteractive
 
 COPY --chmod=0755 extras/retry.sh /usr/local/bin/retry
-
-# OCI standard labels
-LABEL org.opencontainers.image.title="php-docker" \
-      org.opencontainers.image.description="PHP runtime with s6-overlay and curated extensions" \
-      org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.revision="${VCS_REF}" \
-      org.opencontainers.image.source="https://github.com/KingPin/php-docker" \
-      org.opencontainers.image.licenses="MIT" \
-      com.sumguy.php-docker.php.version="${PHPVERSION}" \
-      com.sumguy.php-docker.os.base="${BASEOS}" \
-      com.sumguy.php-docker.s6_overlay_version="${S6_OVERLAY_VERSION}"
 
 # Install OS utilities, PHP extensions (deps managed by install-php-extensions), Apache mods, and s6-overlay.
 # Move docker-clean aside during the RUN so BuildKit's /var/cache/apt mount actually caches .debs.
@@ -149,3 +135,17 @@ COPY --chmod=0755 s6-overlay/services.d/ /etc/services.d/
 
 ENTRYPOINT ["/init"]
 CMD []
+
+# OCI standard labels (kept at the end with volatile ARGs so BUILD_DATE/VCS_REF don't bust RUN layer cache)
+ARG BUILD_DATE
+ARG VCS_REF
+LABEL org.opencontainers.image.title="php-docker" \
+      org.opencontainers.image.description="PHP runtime with s6-overlay and curated extensions" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.source="https://github.com/KingPin/php-docker" \
+      org.opencontainers.image.licenses="MIT" \
+      com.sumguy.php-docker.php.version="${PHPVERSION}" \
+      com.sumguy.php-docker.os.base="${BASEOS}" \
+      com.sumguy.php-docker.s6_overlay_version="${S6_OVERLAY_VERSION}"
