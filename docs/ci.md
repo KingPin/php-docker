@@ -4,66 +4,55 @@ Information about the automated build, test, and publishing pipeline.
 
 ## Overview
 
-This repository uses GitHub Actions to automatically build, test, and publish Docker images.
+This repository uses GitHub Actions to build, test, scan, and publish multi-architecture Docker images.
 
 ### Pipeline Behavior
 
-- **All branches and PRs**: Build and test only (no publishing)
-- **`main` branch only**: Build, test, **and publish** to registries
+- **Pull requests**: Build and smoke-test `amd64` only for newest + oldest PHP (`8.5` and `8.3`); no publishing.
+- **`workflow_dispatch` (default `publish: false`)**: Build and smoke-test native `amd64` + `arm64` across all active versions (`8.5`, `8.4`, `8.3`); no publishing.
+- **`push` to `main`, weekly schedule (Tuesday 03:00 UTC), or `workflow_dispatch` with `publish: true` on `main`**: Build `amd64`, `arm64`, and `arm/v7`, smoke-test native runners (`amd64` + `arm64`), scan `amd64` with Trivy, stage per-arch digests on GHCR, and assemble final multi-arch manifests on all three registries.
 
-This ensures that only tested, approved changes make it to production registries.
+## Workflow: `docker-ci.yml`
 
-## Workflow: docker-ci.yml
+The unified workflow handles both v1 and v2 variants across three jobs: `setup`, `build`, and `publish-merge`.
 
-The unified CI workflow handles both v1 and v2 variants in a single pipeline.
+### 1. `setup`
 
-### Jobs
+- Emits two flat JSON matrices (`build_matrix` and `publish_matrix`) from `FULL_VERSIONS` (`["8.5","8.4","8.3"]`), skipping `apache` on `alpine` and `v2` on `bookworm`, plus explicit `v2`/`trixie` rows.
+- Computes `should_publish` (`true` only on `refs/heads/main` for `push`, `schedule`, or `workflow_dispatch` with `publish: true`).
+- Resolves the latest non-draft, non-prerelease `s6-overlay` `v3.*` release tag from GitHub.
 
-#### 1. build-and-test
+### 2. `build`
 
-Runs on every push to `main`, pull request, weekly schedule, and `workflow_dispatch`:
+Runs with `strategy.fail-fast: false` across every `(variant, php-version, php-type, php-base, arch)` combination:
 
-```yaml
-matrix:
-  variant: [v1, v2]
-  php-version: ['8.5', '8.4', '8.3', '8.2']  # PR fast-path: ['8.5', '8.2']
-  php-type: [fpm, cli, apache]
-  php-base: [alpine, bookworm]   # v2 uses trixie instead of bookworm
-  # apache+alpine excluded; v2/trixie added via include
-```
+- `amd64` runs on `ubuntu-latest`, `arm64` runs natively on `ubuntu-24.04-arm`, and `arm/v7` runs on `ubuntu-latest` with QEMU.
+- Configures `mirror.gcr.io` as a BuildKit mirror for `docker.io` (with automatic per-blob fallback to Docker Hub on cache misses).
+- On native runners (`!matrix.qemu`, i.e., `amd64` and `arm64`), builds with `load: true` and runs smoke tests:
+  - PHP version check and clean startup (fails on any `stderr` / `PHP Startup` warning).
+  - Exact check for all 32 core extensions (`json` + 31 installed + `Zend OPcache`), `mcrypt` present on `8.3`–`8.5` and omitted on `8.6+`, `composer --version`, and `extras/php_test.php`.
+  - Writable directory checks (`/tmp`, `/var/www`, `/var/www/html`).
+  - v2 runtime checks: `s6-overlay` files, `PHP_MEMORY_LIMIT=512M` applied via `cont-init`, `--user 1000:1000` on `cli-v2`, and detached `fpm`/`apache` daemon check verifying the process starts under s6 and inherits container env vars (`APP_ENV_CHECK`).
+  - `php-fpm --version` (for FPM) and `apache2 -v` (for Apache).
+- On `amd64`, runs a **report-only** Trivy scan (`aquasecurity/trivy-action@v0.36.0`, `exit-code: '0'`, `ignore-unfixed: true`) and uploads SARIF results to the GitHub Security tab.
+- When `should_publish == 'true'`, pushes the per-arch image by digest to GHCR staging (`ghcr.io/kingpin/php-docker`) with provenance and SBOM, and uploads the digest as an artifact.
 
-**What it does:**
-- Builds both v1 and v2 images
-- Runs comprehensive smoke tests:
-  - PHP version verification
-  - Extension checks
-  - Directory permissions
-  - v2: s6-overlay validation
-  - FPM: PHP-FPM functionality
-- Uses GitHub Actions cache for faster builds
-- Does **not** fail-fast: every variant runs even if one fails, so a single broken combination doesn't mask others (`strategy.fail-fast: false`)
+### 3. `publish-merge`
 
-#### 2. publish
+Runs when `should_publish == 'true'` with `!cancelled() && needs.setup.result == 'success'`, so a single flaky build leg does not block unrelated tuples:
 
-Runs **only on `main` branch** after successful build-and-test:
-
-```yaml
-matrix:
-  variant: [v1, v2]
-  php-version: ['8.5', '8.4', '8.3', '8.2']
-  php-type: [fpm, cli, apache]
-  php-base: [alpine, bookworm]   # v2 uses trixie instead of bookworm
-  # apache+alpine excluded; v2/trixie added via include
-```
-
-**What it does:**
-- Builds multi-architecture images (amd64, arm64, arm/v7)
-- Publishes to three registries:
+- Downloads per-arch digest artifacts for each tuple and refuses to publish unless `DIGEST_COUNT >= arch_count` (preventing partial-arch manifests).
+- Uses `docker buildx imagetools create` to publish final multi-arch manifests (plus `:bookworm-v2` compatibility aliases for `v2`/`trixie`) to:
   - Docker Hub: `docker.io/kingpin/php-docker`
   - GitHub Container Registry: `ghcr.io/kingpin/php-docker`
   - Quay.io: `quay.io/kingpinx1/php-docker`
-- Runs Trivy security scanner
-- Uploads SARIF results to GitHub Security
+- Runs `docker buildx imagetools inspect` on every published `(registry, tag)` pair.
+
+## Supporting Workflows
+
+- **`auto-rerun-flakes.yml`**: Triggers via `workflow_run` when `Docker CI (v1 + v2)` finishes with `failure` and `run_attempt < 3`. Skips auto-rerun when more than 10 jobs failed (systemic outage guard); otherwise calls `gh run rerun --failed` to retry only failed jobs.
+- **`ghcr-prune.yml`**: Weekly (Wednesday 05:00 UTC) cleanup of untagged GHCR staging digests older than 28 days via `dataaxiom/ghcr-cleanup-action@v1` (supports `workflow_dispatch` `dry-run`).
+- **`docs-ci.yml`**: Runs `markdownlint-cli2-action` (blocking) and `markdown-link-check` (`continue-on-error: true`, non-blocking) on Markdown changes.
 
 ## Required Secrets
 
@@ -78,174 +67,59 @@ To enable publishing, configure these GitHub repository secrets:
 
 **Note:** `GITHUB_TOKEN` is automatically provided by GitHub Actions for GHCR.
 
-### Setting Up Secrets
-
-1. Go to repository **Settings → Secrets and variables → Actions**
-2. Click **New repository secret**
-3. Add each secret with its value
-4. Ensure secrets are available to workflows
-
-## Manual Workflows
-
-Two legacy workflows exist for manual triggering:
-
-- `docker-image.v1.yml` - Build v1 images manually
-- `docker-image.v2.yml` - Build v2 images manually
-
-These run only via `workflow_dispatch` (manual trigger) and don't publish automatically.
-
 ## Branch Protection
 
 **Recommended settings for `main` branch:**
 
-1. **Require pull request reviews**: At least 1 approval
-2. **Require status checks**:
-   - `build-and-test` must pass
-   - All matrix jobs must succeed
-3. **Require branches to be up to date**: Enable
-4. **Restrict who can push**: Limit to maintainers
-
-This prevents accidental publishing of broken images.
-
-## Testing in CI
-
-### PR Testing
-
-When you open a PR, CI will:
-1. Build all matrix combinations
-2. Run smoke tests on each variant
-3. Report pass/fail status
-4. **Will NOT publish** images
-
-### Branch Testing
-
-The `push` trigger is restricted to `main` — pushing to a feature branch does **not** by itself run CI. Non-main work is tested via:
-
-1. **Pull requests**: open a PR against any branch; the PR fast-path matrix runs build-and-test (testing newest + oldest PHP only, currently 8.5 + 8.2)
-2. **`workflow_dispatch`**: manually trigger a run from the Actions tab on any ref
-
-Either path runs build-and-test but **will NOT publish** images. Only merging to `main` (via push or PR merge) triggers the publish job.
-
-## Security Scanning
-
-Every published image is scanned with Trivy:
-
-```yaml
-- uses: aquasecurity/trivy-action@master
-  with:
-    scan-type: image
-    severity: 'CRITICAL,HIGH'
-    format: 'sarif'
-```
-
-Results appear in:
-- GitHub Security tab
-- PR checks (if scanning fails)
-
-## Cache Strategy
-
-The workflow uses GitHub Actions cache to speed up builds:
-
-```yaml
-cache-from: type=gha,scope=${{ matrix.variant }}-...
-cache-to: type=gha,mode=max,scope=${{ matrix.variant }}-...
-```
-
-Benefits:
-- Faster builds (layer caching)
-- Reduced CI minutes
-- Per-variant cache isolation
-
-## Publishing Flow
-
-When changes merge to `main`:
-
-1. **Build-and-test runs** (all variants)
-2. If all tests pass → **Publish job starts**
-3. For each matrix combination:
-   - Build multi-arch image
-   - Tag for all three registries
-   - Push to Docker Hub, GHCR, and Quay.io
-   - Run Trivy scan
-   - Upload security results
-4. Images available within ~15-20 minutes
+1. **Require pull request reviews**: At least 1 approval.
+2. **Require status checks**: Require the `setup` job (and note that matrix `build` job names include variant/version/type/base/arch — do **not** require a nonexistent `build-and-test` check).
+3. **Require branches to be up to date**: Enable.
+4. **Restrict who can push**: Limit to maintainers.
 
 ## Tag Management
 
 Published tags follow this format:
 
 **v1:** `{php-version}-{type}-{os}`  
-**v2:** `{php-version}-{type}-{os}-v2`
+**v2:** `{php-version}-{type}-{os}-v2` (with `{php-version}-{type}-bookworm-v2` aliased to the Trixie-built manifest)
 
 Examples:
 - `8.5-fpm-alpine` (v1)
 - `8.5-fpm-alpine-v2` (v2)
-- `8.2-cli-bookworm` (v1)
-- `8.2-cli-bookworm-v2` (v2)
+- `8.3-cli-bookworm` (v1)
+- `8.3-cli-bookworm-v2` (v2)
 
 No `:latest` tag is currently published to avoid ambiguity.
 
-## Monitoring Builds
+## Cache Strategy
 
-### GitHub Actions Tab
+The workflow uses per-arch BuildKit GitHub Actions cache scopes:
 
-View workflow runs:
-1. Go to repository **Actions** tab
-2. Select **Docker CI (v1 + v2)** workflow
-3. Click any run to see details
-4. Check individual job logs for debugging
-
-### Build Status Badge
-
-The README includes a status badge:
-
-```markdown
-[![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/kingpin/php-docker/docker-ci.yml?branch=main)](https://github.com/kingpin/php-docker/actions/workflows/docker-ci.yml)
+```yaml
+cache-from: type=gha,scope=${{ steps.vars.outputs.CACHE_SCOPE }}
+cache-to: type=gha,mode=max,scope=${{ steps.vars.outputs.CACHE_SCOPE }}
 ```
 
-Shows current build status for `main` branch.
+## Security Scanning
 
-## Troubleshooting CI Issues
+`amd64` images are scanned with Trivy (report-only; does not block PRs or publishing):
 
-### Build Fails on PRs
+```yaml
+- uses: aquasecurity/trivy-action@v0.36.0
+  with:
+    scan-type: image
+    format: 'sarif'
+    severity: 'CRITICAL,HIGH'
+    ignore-unfixed: true
+    exit-code: '0'
+```
 
-**Check:**
-- Error messages in job logs
-- Smoke test failures
-- Build argument issues
+Results appear in the GitHub **Security** tab under Code scanning alerts.
 
-**Common fixes:**
-- Ensure Dockerfile syntax is correct
-- Verify build args are passed correctly
-- Check if extensions install properly
+## Monitoring Builds
 
-### Publish Fails on Main
-
-**Check:**
-- Registry secrets are configured
-- Secrets have correct permissions
-- Registry quotas/limits not exceeded
-
-**Common fixes:**
-- Regenerate registry tokens
-- Verify secret names match workflow
-- Check registry status pages
-
-### Slow CI Runs
-
-**Optimize:**
-- Cache is working (check logs for "cache hit")
-- Reduce matrix size for PRs if needed
-- Use buildx cache features
-
-## Contributing to CI
-
-When modifying workflows:
-
-1. Test changes in a fork first
-2. Use small matrix for initial testing
-3. Verify secrets aren't exposed in logs
-4. Update this documentation
+- View workflow runs under the repository **Actions** tab → **Docker CI (v1 + v2)**.
+- README badge: `https://img.shields.io/github/actions/workflow/status/kingpin/php-docker/docker-ci.yml?branch=main`.
 
 ## Additional Resources
 

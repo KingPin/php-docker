@@ -1,12 +1,10 @@
-ARG VERSION=8.3-cli-alpine
+ARG VERSION=8.5-cli-alpine
 
 FROM php:${VERSION}
-ARG PHPVERSION
-ARG BASEOS
-ARG S6_OVERLAY_VERSION=v3.2.1.0
+ARG PHPVERSION=8.5
+ARG BASEOS=alpine
+ARG S6_OVERLAY_VERSION=v3.2.3.2
 ARG TARGETARCH
-ARG BUILD_DATE
-ARG VCS_REF
 ARG VERSION
 
 # Set environment variables
@@ -14,227 +12,84 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 COPY --chmod=0755 extras/retry.sh /usr/local/bin/retry
 
-# OCI standard labels
-LABEL org.opencontainers.image.title="php-docker" \
-      org.opencontainers.image.description="PHP runtime with s6-overlay and curated extensions" \
-      org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.revision="${VCS_REF}" \
-      org.opencontainers.image.source="https://github.com/KingPin/php-docker" \
-      org.opencontainers.image.licenses="MIT" \
-      com.sumguy.php-docker.php.version="${PHPVERSION}" \
-      com.sumguy.php-docker.os.base="${BASEOS}" \
-      com.sumguy.php-docker.s6_overlay_version="${S6_OVERLAY_VERSION}"
-
-# Install build dependencies, PHP extensions, runtime libraries, and s6-overlay
-# Then clean up build-only packages in a single layer to minimize image size
+# Install OS utilities, PHP extensions (deps managed by install-php-extensions), Apache mods, and s6-overlay.
+# Move docker-clean aside during the RUN so BuildKit's /var/cache/apt mount actually caches .debs.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked,id=apt-$BASEOS \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked,id=aptlists-$BASEOS \
+    set -eu && \
     if [ "$BASEOS" = "trixie" ] || [ "$BASEOS" = "bookworm" ]; then \
+        mv /etc/apt/apt.conf.d/docker-clean /tmp/docker-clean.bak 2>/dev/null || true; \
         apt-get update && \
         apt-get -y upgrade && \
-        # Install build tools, dev packages, and runtime libraries together
         apt-get install -y --no-install-recommends \
-            build-essential \
             curl git zip unzip wget ca-certificates xz-utils \
-            ghostscript imagemagick optipng gifsicle pngcrush jpegoptim \
-            libjpeg-turbo-progs pngquant webp && \
-        # Install dev + runtime packages for extensions (Trixie uses t64 variants)
-        if [ "$BASEOS" = "trixie" ]; then \
-            apt-get install -y --no-install-recommends \
-                libmemcached-dev libmemcachedutil2t64 libmemcached11t64 \
-                libmagickwand-dev libmagickcore-7.q16-10 libmagickwand-7.q16-10 \
-                libvips-dev libvips42t64 \
-                libpng-dev libpng16-16t64 \
-                libavif-dev libavif16 \
-                libsnmp-dev libsnmp40t64 \
-                librabbitmq-dev librabbitmq4 \
-                libpq-dev libpq5 \
-                libssl-dev libssl3t64 \
-                libzip-dev libzip5 \
-                libbz2-dev \
-                libicu-dev libicu76 \
-                libldap2-dev libldap2 \
-                libtidy-dev libtidy58 \
-                libxslt1-dev libxslt1.1 \
-                libyaml-dev libyaml-0-2 \
-                uuid-dev libuuid1 \
-                libzstd-dev \
-                libsnappy1v5 \
-                libwebp7 \
-                libxpm4 \
-                libxpm-dev \
-                equivs && \
-            # ---------------------------------------------------------------
-            # Debian Trixie t64 transition (time_t → 64-bit on 32-bit archs)
-            # renamed several library packages to the *t64 suffix. Some
-            # pre-built artifacts from install-php-extensions still declare
-            # runtime deps under the *old* names (libmemcachedutil2, libssl3)
-            # rather than the t64 variants (libmemcachedutil2t64, libssl3t64).
-            # We synthesize empty dummy packages with `equivs` that satisfy
-            # those old names while actually pulling in the t64 packages, so
-            # apt's dep resolver is happy. Remove this block once upstream
-            # install-php-extensions (mlocati/docker-php-extension-installer)
-            # ships binaries linked against the t64 SONAMEs directly.
-            # ---------------------------------------------------------------
-            echo 'Package: libmemcachedutil2' > /tmp/libmemcachedutil2.control && \
-            echo 'Version: 999.0' >> /tmp/libmemcachedutil2.control && \
-            echo 'Architecture: all' >> /tmp/libmemcachedutil2.control && \
-            echo 'Maintainer: nobody' >> /tmp/libmemcachedutil2.control && \
-            echo 'Description: Dummy package for t64 transition' >> /tmp/libmemcachedutil2.control && \
-            echo 'Provides: libmemcachedutil2' >> /tmp/libmemcachedutil2.control && \
-            equivs-build /tmp/libmemcachedutil2.control && \
-            dpkg -i libmemcachedutil2_999.0_all.deb && \
-            rm /tmp/libmemcachedutil2.control libmemcachedutil2_999.0_all.deb && \
-            echo 'Package: libssl3' > /tmp/libssl3.control && \
-            echo 'Version: 999.0' >> /tmp/libssl3.control && \
-            echo 'Architecture: all' >> /tmp/libssl3.control && \
-            echo 'Maintainer: nobody' >> /tmp/libssl3.control && \
-            echo 'Description: Dummy package for t64 transition - provides libssl3' >> /tmp/libssl3.control && \
-            echo 'Depends: libssl3t64' >> /tmp/libssl3.control && \
-            echo 'Provides: libssl3' >> /tmp/libssl3.control && \
-            equivs-build /tmp/libssl3.control && \
-            dpkg -i libssl3_999.0_all.deb && \
-            rm /tmp/libssl3.control libssl3_999.0_all.deb; \
-        else \
-            apt-get install -y --no-install-recommends \
-                libmemcached-dev libmemcachedutil2 libmemcached11 \
-                libmagickwand-dev libmagickcore-6.q16-6 libmagickwand-6.q16-6 \
-                libvips-dev libvips42 \
-                libpng-dev libpng16-16 \
-                libavif-dev libavif15 \
-                libsnmp-dev libsnmp40 \
-                librabbitmq-dev librabbitmq4 \
-                libpq-dev libpq5 \
-                libssl-dev libssl3 \
-                libzip-dev libzip4 \
-                libbz2-dev \
-                libicu-dev \
-                libldap2-dev libldap-2.5-0 \
-                libtidy-dev libtidy5deb1 \
-                libxslt1-dev libxslt1.1 \
-                libyaml-dev libyaml-0-2 \
-                uuid-dev libuuid1 \
-                libzstd-dev \
-                libxpm-dev; \
-        fi; \
+            ghostscript imagemagick libvips-tools optipng gifsicle pngcrush jpegoptim \
+            libjpeg-turbo-progs pngquant webp; \
     elif [ "$BASEOS" = "alpine" ]; then \
-        apk update && \
         apk upgrade --no-cache && \
         apk add --no-cache \
-            build-base \
             curl git zip unzip wget ca-certificates xz \
-            ghostscript imagemagick optipng gifsicle pngcrush jpegoptim \
-            libjpeg-turbo libjpeg-turbo-utils pngquant libwebp-tools \
-            rabbitmq-c rabbitmq-c-dev \
-            libpng libpng-dev \
-            imagemagick-dev \
-            c-client \
-            snappy snappy-dev \
-            libpq postgresql-dev \
-            net-snmp-libs net-snmp-dev \
-            tidyhtml-libs tidyhtml-dev \
-            vips vips-dev \
-            libxslt libxslt-dev \
-            yaml yaml-dev \
-            libzip libzip-dev \
-            libmemcached libmemcached-dev \
-            libavif libavif-dev \
-            icu-libs icu-dev \
-            openldap openldap-dev \
-            libuuid util-linux-dev \
-            libxpm libxpm-dev; \
+            ghostscript imagemagick vips optipng gifsicle pngcrush jpegoptim \
+            libjpeg-turbo libjpeg-turbo-utils pngquant libwebp-tools; \
     fi && \
-    # Download PHP extension installer with retry
     retry 3 curl -sSLf -o /usr/local/bin/install-php-extensions \
         https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions && \
     chmod +x /usr/local/bin/install-php-extensions && \
-    # Install PHP extensions
-    install-php-extensions \
-        mysqli pdo_mysql pdo_pgsql pgsql soap sockets \
-        opcache redis memcached zstd \
-        zip bz2 \
-        amqp bcmath calendar ctype exif intl imagick imap ldap mbstring mcrypt \
-        mongodb snmp tidy timezonedb uuid vips xsl yaml \
-        @composer && \
-    # Enable Apache modules if applicable
-    if command -v a2enmod; then a2enmod rewrite headers; fi && \
-    # Install GD with architecture-specific configuration
-    case $(uname -m) in \
-        x86_64|aarch64) install-php-extensions gd ;; \
-        armv7l) IPE_GD_WITHOUTAVIF=1 install-php-extensions gd ;; \
-        *) install-php-extensions gd ;; \
-    esac && \
-    # Install S6 Overlay - map Docker platform to s6 architecture
-    case "${TARGETARCH}" in \
+    EXTRA_EXTS="" && \
+    if php -r 'exit(version_compare(PHP_VERSION, "8.6.0-dev", "<") ? 0 : 1);'; then \
+        EXTRA_EXTS="mcrypt"; \
+    fi && \
+    if [ "${TARGETARCH:-}" = "arm" ] || [ "$(uname -m)" = "armv7l" ]; then \
+        export IPE_GD_WITHOUTAVIF=1; \
+    fi && \
+    if [ "$BASEOS" != "alpine" ]; then \
+        export IPE_KEEP_SYSPKG_CACHE=1; \
+    fi && \
+    if ! command -v pecl >/dev/null 2>&1; then \
+        curl -sSLf -o /tmp/install-pear-nozlib.phar https://pear.php.net/install-pear-nozlib.phar 2>/dev/null || true; \
+        if [ ! -s /tmp/install-pear-nozlib.phar ]; then \
+            echo "pear.php.net returned an empty phar; falling back to pear/pearweb_phars mirror" && \
+            retry 3 curl -sSLf -o /tmp/install-pear-nozlib.phar \
+                https://raw.githubusercontent.com/pear/pearweb_phars/master/install-pear-nozlib.phar; \
+        fi && \
+        test -s /tmp/install-pear-nozlib.phar && \
+        PEAR_PREFIX="$(php-config --prefix)" && \
+        php -n -dshort_open_tag=0 -dopen_basedir= -derror_reporting=1803 -dmemory_limit=-1 \
+            /tmp/install-pear-nozlib.phar -d "${PEAR_PREFIX}/lib/php" -b "${PEAR_PREFIX}/bin" && \
+        rm -rf /tmp/install-pear-nozlib.phar /tmp/pear && \
+        command -v pecl >/dev/null 2>&1; \
+    fi && \
+    retry 3 install-php-extensions \
+        amqp bcmath bz2 calendar ctype exif ffi gd imagick imap intl ldap mbstring memcached mongodb \
+        mysqli opcache pdo_mysql pdo_pgsql pgsql redis-stable snmp soap sockets tidy timezonedb uuid xsl yaml zip zstd ${EXTRA_EXTS} @composer && \
+    if [ -f /tmp/docker-clean.bak ]; then \
+        mv /tmp/docker-clean.bak /etc/apt/apt.conf.d/docker-clean; \
+    fi && \
+    if command -v a2enmod >/dev/null 2>&1; then a2enmod rewrite headers; fi && \
+    case "${TARGETARCH:-}" in \
         amd64) S6_ARCH="x86_64" ;; \
         arm64) S6_ARCH="aarch64" ;; \
         arm|armv7) S6_ARCH="armhf" ;; \
-        *) S6_ARCH="x86_64" ;; \
+        *) \
+            case "$(uname -m)" in \
+                aarch64) S6_ARCH="aarch64" ;; \
+                armv7l) S6_ARCH="armhf" ;; \
+                *) S6_ARCH="x86_64" ;; \
+            esac ;; \
     esac && \
-    echo "Downloading s6-overlay ${S6_OVERLAY_VERSION} for ${S6_ARCH}" && \
-    retry 3 wget -O /tmp/s6-overlay-noarch.tar.xz \
-        https://github.com/just-containers/s6-overlay/releases/download/${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz && \
-    retry 3 wget -O /tmp/s6-overlay-${S6_ARCH}.tar.xz \
-        https://github.com/just-containers/s6-overlay/releases/download/${S6_OVERLAY_VERSION}/s6-overlay-${S6_ARCH}.tar.xz && \
-    tar -C / -Jxpf /tmp/s6-overlay-noarch.tar.xz && \
-    tar -C / -Jxpf /tmp/s6-overlay-${S6_ARCH}.tar.xz && \
-    rm /tmp/s6-overlay-noarch.tar.xz /tmp/s6-overlay-${S6_ARCH}.tar.xz && \
-    # Clean up build dependencies to reduce image size
-    if [ "$BASEOS" = "trixie" ]; then \
-        apt-mark manual \
-            curl git zip unzip wget ca-certificates xz-utils \
-            ghostscript imagemagick optipng gifsicle pngcrush jpegoptim \
-            libjpeg-turbo-progs pngquant webp \
-            libmemcachedutil2t64 libmemcached11t64 \
-            libmagickcore-7.q16-10 libmagickwand-7.q16-10 \
-            libvips42t64 libpng16-16t64 libavif16 \
-            libsnmp40t64 librabbitmq4 libpq5 \
-            libssl3t64 libzip5 libicu76 \
-            libldap2 libtidy58 libxslt1.1 \
-            libyaml-0-2 libuuid1 libsnappy1v5 \
-            libwebp7 libxpm4 && \
-        apt-get purge -y --auto-remove \
-            build-essential equivs \
-            libmemcached-dev libmagickwand-dev libvips-dev \
-            libpng-dev libavif-dev libsnmp-dev \
-            librabbitmq-dev libpq-dev libssl-dev \
-            libzip-dev libbz2-dev libicu-dev \
-            libldap2-dev libtidy-dev libxslt1-dev \
-            libyaml-dev uuid-dev libzstd-dev libxpm-dev && \
-        rm -rf /var/lib/apt/lists/*; \
-    elif [ "$BASEOS" = "bookworm" ]; then \
-        apt-mark manual \
-            curl git zip unzip wget ca-certificates xz-utils \
-            ghostscript imagemagick optipng gifsicle pngcrush jpegoptim \
-            libjpeg-turbo-progs pngquant webp \
-            libmemcachedutil2 libmemcached11 \
-            libmagickcore-6.q16-6 libmagickwand-6.q16-6 \
-            libvips42 libpng16-16 libavif15 \
-            libsnmp40 librabbitmq4 libpq5 \
-            libssl3 libzip4 \
-            libldap-2.5-0 libtidy5deb1 libxslt1.1 \
-            libyaml-0-2 libuuid1 libxpm4 && \
-        apt-get purge -y --auto-remove \
-            build-essential \
-            libmemcached-dev libmagickwand-dev libvips-dev \
-            libpng-dev libavif-dev libsnmp-dev \
-            librabbitmq-dev libpq-dev libssl-dev \
-            libzip-dev libbz2-dev libicu-dev \
-            libldap2-dev libtidy-dev libxslt1-dev \
-            libyaml-dev uuid-dev libzstd-dev libxpm-dev && \
-        rm -rf /var/lib/apt/lists/*; \
-    elif [ "$BASEOS" = "alpine" ]; then \
-        apk del \
-            build-base \
-            rabbitmq-c-dev libpng-dev imagemagick-dev \
-            snappy-dev postgresql-dev net-snmp-dev \
-            tidyhtml-dev vips-dev libxslt-dev \
-            yaml-dev libzip-dev libmemcached-dev \
-            libavif-dev icu-dev openldap-dev \
-            util-linux-dev libxpm-dev; \
-    fi && \
-    test -f /init || (echo "ERROR: /init not found after s6-overlay installation" && exit 1)
+    echo "Downloading and verifying s6-overlay ${S6_OVERLAY_VERSION} for ${S6_ARCH}" && \
+    S6_BASE_URL="https://github.com/just-containers/s6-overlay/releases/download/${S6_OVERLAY_VERSION}" && \
+    for S6_ARCHIVE in "s6-overlay-noarch.tar.xz" "s6-overlay-${S6_ARCH}.tar.xz" "s6-overlay-symlinks-noarch.tar.xz"; do \
+        retry 3 curl -sSLf -o "/tmp/${S6_ARCHIVE}" "${S6_BASE_URL}/${S6_ARCHIVE}" || exit 1; \
+        retry 3 curl -sSLf -o "/tmp/${S6_ARCHIVE}.sha256" "${S6_BASE_URL}/${S6_ARCHIVE}.sha256" || exit 1; \
+        (cd /tmp && sha256sum -c "${S6_ARCHIVE}.sha256") || exit 1; \
+        tar -C / -Jxpf "/tmp/${S6_ARCHIVE}" || exit 1; \
+        rm -f "/tmp/${S6_ARCHIVE}" "/tmp/${S6_ARCHIVE}.sha256" || exit 1; \
+    done && \
+    if [ ! -f /init ]; then \
+        echo "ERROR: /init not found after s6-overlay installation" >&2; \
+        exit 1; \
+    fi
 
 # Set useful PHP environment variables with defaults
 ENV PHP_MEMORY_LIMIT=256M \
@@ -262,13 +117,11 @@ RUN if [ "$BASEOS" != "alpine" ]; then \
       addgroup -g 1000 -S appuser && \
       adduser -u 1000 -S appuser -G appuser; \
     fi && \
-    # Create all required directories
     mkdir -p /var/www/html \
              /usr/local/etc/php/conf.d \
              /etc/cont-init.d \
              /etc/services.d/php \
              /var/run/s6 && \
-    # Set ownership and permissions
     chown -R appuser:appuser /var/www/html && \
     chmod -R 755 /var/www/html \
                  /usr/local/etc/php/conf.d \
@@ -282,3 +135,17 @@ COPY --chmod=0755 s6-overlay/services.d/ /etc/services.d/
 
 ENTRYPOINT ["/init"]
 CMD []
+
+# OCI standard labels (kept at the end with volatile ARGs so BUILD_DATE/VCS_REF don't bust RUN layer cache)
+ARG BUILD_DATE
+ARG VCS_REF
+LABEL org.opencontainers.image.title="php-docker" \
+      org.opencontainers.image.description="PHP runtime with s6-overlay and curated extensions" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.source="https://github.com/KingPin/php-docker" \
+      org.opencontainers.image.licenses="MIT" \
+      com.sumguy.php-docker.php.version="${PHPVERSION}" \
+      com.sumguy.php-docker.os.base="${BASEOS}" \
+      com.sumguy.php-docker.s6_overlay_version="${S6_OVERLAY_VERSION}"

@@ -59,9 +59,49 @@ This document lists PHP versions that are **no longer actively built** but remai
 
 **Architectures**: linux/amd64, linux/arm64, linux/arm/v7
 
+### PHP 8.2 (All Variants)
+
+**Status**: End of Security Support (upstream security updates end December 31, 2026)  
+**Last Build**: December 2026  
+**Reason**: Upstream PHP security support ends December 31, 2026
+
+#### Available Tags (PHP 8.2)
+
+**Alpine-based:**
+- `8.2-cli-alpine`, `8.2-cli-alpine-v2`
+- `8.2-fpm-alpine`, `8.2-fpm-alpine-v2`
+
+**Debian-based:**
+- `8.2-cli-bookworm`, `8.2-cli-bookworm-v2`, `8.2-cli-trixie-v2`
+- `8.2-fpm-bookworm`, `8.2-fpm-bookworm-v2`, `8.2-fpm-trixie-v2`
+- `8.2-apache-bookworm`, `8.2-apache-bookworm-v2`, `8.2-apache-trixie-v2`
+
+**Architectures**: linux/amd64, linux/arm64, linux/arm/v7
+
 ## Migration Recommendations
 
-### From PHP 7.x → PHP 8.2 or newer
+### From PHP 8.2 → PHP 8.3 or newer
+
+**Breaking Changes:**
+- PHP 8.3: Stricter type checks on some built-in functions and `unserialize()` warnings
+- PHP 8.4+: Implicitly nullable parameter types deprecated
+
+**Steps:**
+1. Review [PHP 8.3 migration guide](https://www.php.net/manual/en/migration83.php) (and newer version guides as needed)
+2. Update image tags in your deployment manifests
+3. Test thoroughly in staging environment
+4. Deploy to production
+
+**Example:**
+```bash
+# Old (deprecated)
+docker pull kingpin/php-docker:8.2-fpm-alpine
+
+# New (recommended)
+docker pull kingpin/php-docker:8.5-fpm-alpine
+```
+
+### From PHP 7.x → PHP 8.3 or newer
 
 **Breaking Changes to Consider:**
 - Deprecated features removed in PHP 8.0+
@@ -71,7 +111,7 @@ This document lists PHP versions that are **no longer actively built** but remai
 
 **Steps:**
 1. Review [PHP 8 migration guide](https://www.php.net/manual/en/migration80.php)
-2. Test your application locally with PHP 8.2 or newer
+2. Test your application locally with PHP 8.3 or newer
 3. Update dependencies in `composer.json`
 4. Run automated tests
 5. Update Docker image tags
@@ -85,7 +125,7 @@ docker pull kingpin/php-docker:7-fpm-alpine
 docker pull kingpin/php-docker:8.5-fpm-alpine
 ```
 
-### From PHP 8.1 → PHP 8.2 or newer
+### From PHP 8.1 → PHP 8.3 or newer
 
 **Breaking Changes:**
 - PHP 8.2: Deprecated dynamic properties
@@ -163,13 +203,13 @@ docker pull kingpin/php-docker:8.1-fpm-alpine
 - Updates to PHP extensions
 - Bug fixes
 
-**For production use**, we strongly recommend migrating to actively supported versions (PHP 8.2–8.5).
+**For production use**, we strongly recommend migrating to actively supported versions (PHP 8.3–8.5).
 
 ## Support Policy
 
-- **Active Builds**: PHP 8.2, 8.3, 8.4, 8.5 (receive regular updates)
-- **Scheduled for Deprecation**: PHP 8.2 — removed after 2026-12-31 when upstream security support ends
-- **Deprecated**: PHP 7.x and 8.1 (images frozen, no updates)
+- **Active Builds**: PHP 8.3, 8.4, 8.5 (receive regular updates)
+- **Scheduled for Deprecation**: PHP 8.3 — removed after 2027-12-31 when upstream security support ends
+- **Deprecated**: PHP 7.x, 8.0, 8.1, and 8.2 (images frozen, no updates)
 - **Removed**: None (all previously published images remain available)
 
 ### Upcoming Deprecations
@@ -178,12 +218,11 @@ PHP versions are removed from the build matrix when [upstream security support](
 
 | Version | Upstream security ends | Planned removal from matrix |
 |---------|------------------------|-----------------------------|
-| 8.2     | 2026-12-31             | After 2026-12-31            |
 | 8.3     | 2027-12-31             | After 2027-12-31            |
 | 8.4     | 2028-12-31             | After 2028-12-31            |
 | 8.5     | 2029-12-31             | After 2029-12-31            |
 
-**If you're pinned to `8.2-*` tags**, plan to migrate to 8.3 or newer before end of 2026. PHP 8.2 → 8.3 is generally a low-risk bump; review the [PHP 8.3 migration guide](https://www.php.net/manual/en/migration83.php).
+**If you're pinned to `8.3-*` tags**, plan to migrate to 8.4 or newer before end of 2027. Review the [PHP 8.4 migration guide](https://www.php.net/manual/en/migration84.php) for breaking changes.
 
 ## Image Digests (Last Published)
 
@@ -210,8 +249,9 @@ If you need assistance migrating from deprecated versions:
 
 - **November 2024**: Announcement of deprecation plan
 - **January 2025**: Last builds for PHP 7.x and 8.1
+- **December 2026**: Last builds for PHP 8.2 (PHP 8.6 deferred until upstream PECL releases catch up)
 - **Ongoing**: Images remain available in registries indefinitely
 
 ---
 
-Last updated: January 2025
+Last updated: December 2026

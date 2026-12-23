@@ -89,7 +89,9 @@ function print_line($key, $value) {
     if ($is_cli) {
         echo $key_padded . ": " . $value . "\n";
     } else {
-        echo "<span class='key'>$key_padded</span>: $value\n";
+        $key_safe = htmlspecialchars($key_padded, ENT_QUOTES, 'UTF-8');
+        $val_safe = htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+        echo "<span class='key'>$key_safe</span>: $val_safe\n";
     }
 }
 
@@ -196,7 +198,7 @@ print_line("Redis", extension_loaded('redis') ? "Installed" : "Not Installed");
 print_line("Memcached", extension_loaded('memcached') ? "Installed" : "Not Installed");
 print_line("MongoDB", extension_loaded('mongodb') ? "Installed" : "Not Installed");
 print_line("AMQP (RabbitMQ)", extension_loaded('amqp') ? "Installed" : "Not Installed");
-print_line("Vips", extension_loaded('vips') ? "Installed" : "Not Installed");
+print_line("FFI (libvips v2+)", extension_loaded('ffi') ? "Installed" : "Not Installed");
 print_line("Zip", extension_loaded('zip') ? "Installed" : "Not Installed");
 print_line("YAML", extension_loaded('yaml') ? "Installed" : "Not Installed");
 print_line("OPcache", extension_loaded('Zend OPcache') ? "Installed" : "Not Installed");

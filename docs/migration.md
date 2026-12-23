@@ -112,7 +112,7 @@ A: No current plans. v1 remains on Bookworm for maximum stability and compatibil
 
 ---
 
-> **ℹ️ Note on Deprecated Versions**: PHP 7.x and 8.1 are no longer actively built. If you're using these versions, please also review the [deprecated images guide](deprecated-images.md) for upgrade paths to PHP 8.2 or newer.
+> **ℹ️ Note on Deprecated Versions**: PHP 7.x and 8.1 are no longer actively built. If you're using these versions, please also review the [deprecated images guide](deprecated-images.md) for upgrade paths to PHP 8.3 or newer.
 
 ## Should You Migrate?
 
@@ -147,8 +147,8 @@ A: No current plans. v1 remains on Bookworm for maximum stability and compatibil
 ### Build Requirements
 
 **v1:**
-- Standard `docker build` works
-- No special requirements
+- Requires BuildKit (`COPY --chmod` and `RUN --mount=type=cache`)
+- Enable with: `DOCKER_BUILDKIT=1 docker build ...` (or use `docker buildx build`)
 
 **v2:**
 - Requires Docker BuildKit for optimal features
@@ -265,10 +265,10 @@ For production deployments, use a staged rollout:
 
 ### Environment Variables
 
-All environment variables from v1 work identically in v2:
+`PHP_*` runtime environment variables are **v2-only**. v1 images do not include the `s6-overlay` `cont-init` script and ignore `PHP_*` variables — mount a custom `.ini` file in `/usr/local/etc/php/conf.d/` when using v1.
 
 ```bash
-# These work the same in both v1 and v2
+# Applied at startup in v2 images only:
 docker run -e PHP_MEMORY_LIMIT=512M \
   -e PHP_MAX_EXECUTION_TIME=600 \
   kingpin/php-docker:8.5-fpm-alpine-v2
@@ -286,7 +286,7 @@ Volume paths are identical:
 
 ### PHP Extensions
 
-All pre-installed extensions are identical between v1 and v2:
+Pre-installed extensions are identical between v1 and v2. Note that the archived `php-vips-ext` 1.x PECL extension has been replaced with PHP's bundled `ffi` extension plus system `libvips` (the official `jcupitt/vips` v2+ stack), because `php-vips-ext` no longer compiles against newer `libvips` releases (such as Alpine 3.25+):
 
 ```bash
 # Same extensions available
@@ -295,11 +295,10 @@ docker run --rm kingpin/php-docker:8.5-cli-alpine-v2 php -m
 
 ### User and Permissions
 
-Both versions run as `appuser` (UID 1000) by default:
+Both variants default to `root` at container start. In v2, PID 1 (`/init`) must run as `root` for s6-overlay supervision and runtime `.ini` generation (`php-fpm` and `apache2` drop worker privileges), and `appuser` (UID 1000) is pre-created owning `/var/www/html`. You can pass `--user 1000:1000` for one-shot CLI runs (`cli` or `cli-v2`, where `10-php-config` skips writing `.ini` files when `conf.d` is read-only):
 
 ```bash
-# Same user behavior
-docker run --rm kingpin/php-docker:8.5-fpm-alpine-v2 whoami
+docker run --rm --user 1000:1000 kingpin/php-docker:8.5-cli-alpine-v2 whoami
 # Output: appuser
 ```
 
@@ -364,12 +363,14 @@ mkdir -p s6-services/myworker
 
 # Create run script
 cat > s6-services/myworker/run <<'EOF'
-#!/usr/bin/with-contenv sh
+#!/command/with-contenv sh
 exec php /var/www/html/artisan queue:work
 EOF
 
 chmod +x s6-services/myworker/run
 ```
+
+> **One-shot CLI commands on `fpm-v2` / `apache-v2`:** `ENTRYPOINT ["/init"]` starts the supervised daemon before running `CMD`. Use `cli-v2` or pass `--entrypoint ""` for one-off commands like migrations or `composer install`.
 
 Then in your Dockerfile:
 

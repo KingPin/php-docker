@@ -19,6 +19,7 @@ permissions:
 jobs:
   rerun:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # Act only on genuine failures, and stop after the original run + 2
     # auto-retries (run_attempt 1, 2, 3). Re-running re-emits this same event
     # with an incremented run_attempt, so this guard is what prevents an
@@ -33,5 +34,12 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
-          echo "Run $RUN_ID failed on attempt $ATTEMPT — re-running failed jobs"
+          set -euo pipefail
+          FAILED_COUNT=$(gh api "repos/${{ github.repository }}/actions/runs/${RUN_ID}/jobs?filter=latest&per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "failure")] | length')
+          if [ "${FAILED_COUNT:-0}" -gt 10 ]; then
+            echo "::warning::Run $RUN_ID has $FAILED_COUNT failed jobs (> 10) — looks like a systemic failure rather than a transient flake; skipping auto-rerun"
+            exit 0
+          fi
+          echo "Run $RUN_ID failed on attempt $ATTEMPT ($FAILED_COUNT failed job(s)) — re-running failed jobs"
           gh run rerun "$RUN_ID" --failed -R "${{ github.repository }}"

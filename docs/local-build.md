@@ -57,7 +57,7 @@ The script automatically:
 ```bash
 # Build different PHP versions
 ./extras/test-build.sh v2 8.5-cli-alpine
-./extras/test-build.sh v2 8.2-fpm-bookworm
+./extras/test-build.sh v2 8.3-fpm-bookworm
 ./extras/test-build.sh v2 8.5-apache-bookworm   # v2 Debian builds on trixie; bookworm-v2 is an alias
 
 # Build both v1 and v2
@@ -86,10 +86,10 @@ docker run --rm -it php-docker:8.5-cli-alpine-v2 sh
 
 ### Building v1 Images
 
-v1 images use standard Docker build:
+Both `Dockerfile.v1` and `Dockerfile.v2` require BuildKit (`COPY --chmod` and `RUN --mount=type=cache`):
 
 ```bash
-docker build \
+DOCKER_BUILDKIT=1 docker build \
   -f Dockerfile.v1 \
   --build-arg VERSION=8.5-fpm-alpine \
   --build-arg PHPVERSION=8.5 \
@@ -237,13 +237,17 @@ mkdir -p s6-services/worker
 
 # Create run script
 cat > s6-services/worker/run <<'EOF'
-#!/usr/bin/with-contenv sh
+#!/command/with-contenv sh
 echo "Starting background worker..."
 exec php /var/www/html/worker.php
 EOF
 
 chmod +x s6-services/worker/run
 ```
+
+> **Note:** Both `#!/command/with-contenv sh` (s6-overlay v3 native path) and `#!/usr/bin/with-contenv sh` (compatibility symlink) work in v2 images.
+>
+> **One-shot CLI commands on `fpm-v2` / `apache-v2`:** Because `ENTRYPOINT ["/init"]` starts the supervised web daemon before executing `CMD`, prefer the `cli-v2` image (or pass `--entrypoint ""`) for one-off commands like `composer install` or database migrations.
 
 Dockerfile:
 ```dockerfile

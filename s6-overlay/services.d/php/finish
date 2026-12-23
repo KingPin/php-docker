@@ -1,4 +1,25 @@
 #!/bin/sh
+EXIT_RAW="${1:-0}"
+SIGNAL="${2:-0}"
 
-echo "PHP service terminated with exit code $1"
-exit "$1"
+if [ "$EXIT_RAW" -eq 0 ]; then
+    echo "PHP service exited cleanly (code 0)" >&2
+    exit 0
+fi
+if [ "$EXIT_RAW" -eq 256 ] && { [ "$SIGNAL" -eq 15 ] || [ "$SIGNAL" -eq 3 ]; }; then
+    echo "PHP service stopped by signal $SIGNAL" >&2
+    exit 0
+fi
+
+if [ "$EXIT_RAW" -eq 256 ]; then
+    EXIT_CODE=$((128 + SIGNAL))
+    echo "PHP service crashed with signal $SIGNAL (exit code $EXIT_CODE) — halting container" >&2
+else
+    EXIT_CODE="$EXIT_RAW"
+    echo "PHP service exited unexpectedly with code $EXIT_CODE — halting container" >&2
+fi
+
+if [ -d /run/s6-linux-init-container-results ] && [ -w /run/s6-linux-init-container-results ]; then
+    printf '%s\n' "$EXIT_CODE" > /run/s6-linux-init-container-results/exitcode
+fi
+exec /run/s6/basedir/bin/halt

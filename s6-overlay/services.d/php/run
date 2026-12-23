@@ -1,4 +1,5 @@
-#!/bin/sh
+#!/command/with-contenv sh
+# shellcheck shell=sh
 
 # This script determines how to start the PHP service based on the image type
 
@@ -13,31 +14,31 @@ if [ -z "${PHP_TYPE}" ]; then
     fi
 fi
 
-echo "Starting PHP service in ${PHP_TYPE} mode..."
+echo "Starting PHP service in ${PHP_TYPE} mode..." >&2
 
 case "$PHP_TYPE" in
   "cli")
     # For CLI, we just execute a long-running command or wait
     # This is typically handled by the CMD instruction and not S6
-    echo "Running in CLI mode - service management handled by CMD"
-    sleep infinity
+    echo "Running in CLI mode - service management handled by CMD" >&2
+    exec sleep infinity
     ;;
     
   "fpm")
     # Start PHP-FPM in foreground mode
     # Note: php-fpm master runs as root and drops privileges via pool config
-    echo "Starting PHP-FPM..."
+    echo "Starting PHP-FPM..." >&2
     exec php-fpm -F
     ;;
     
   "apache")
     # Start Apache in foreground mode
-    echo "Starting Apache..."
+    echo "Starting Apache..." >&2
     exec apache2-foreground
     ;;
     
   *)
-    echo "Unknown PHP type: ${PHP_TYPE}, defaulting to CLI mode"
-    sleep infinity
+    echo "Unknown PHP type: ${PHP_TYPE}, defaulting to CLI mode" >&2
+    exec sleep infinity
     ;;
 esac

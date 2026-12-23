@@ -5,7 +5,7 @@ Multi-architecture PHP Docker images with extensive extensions for modern web de
 [![Docker Pulls](https://img.shields.io/docker/pulls/kingpin/php-docker)](https://hub.docker.com/r/kingpin/php-docker)
 [![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/kingpin/php-docker/docker-ci.yml?branch=main)](https://github.com/kingpin/php-docker/actions/workflows/docker-ci.yml)
 
-> **⚠️ Deprecation Notice**: PHP 7.x, 8.0 and 8.1 builds are **no longer published**. Existing images remain available in registries for backwards compatibility. See [Deprecated Versions](#deprecated-versions) below.
+> **⚠️ Deprecation Notice**: PHP 7.x, 8.0, 8.1, and 8.2 builds are **no longer published**. Existing images remain available in registries for backwards compatibility. See [Deprecated Versions](#deprecated-versions) below.
 
 ## 🎯 Which Image Should I Use?
 
@@ -17,7 +17,7 @@ See [v1 vs v2 comparison](#v1-vs-v2-comparison) below for details.
 ## Features
 
 - **Multi-Architecture Support**: Works on `amd64`, `arm64/aarch64` and `arm32v7/armhf` platforms
-- **Multiple PHP Versions**: PHP 8.2, 8.3, 8.4, and 8.5 (actively built); PHP 7.x, 8.0, and 8.1 deprecated. PHP 8.2 is scheduled for removal after 2026-12-31 when upstream security support ends — see [deprecation schedule](#deprecation-schedule).
+- **Multiple PHP Versions**: PHP 8.3, 8.4, and 8.5 (actively built); PHP 7.x, 8.0, 8.1, and 8.2 deprecated. PHP 8.3 is scheduled for removal after 2027-12-31 when upstream security support ends — see [deprecation schedule](#deprecation-schedule). PHP 8.6 is deferred until upstream PECL extensions (`redis`, `memcached`, `imagick`, `imap`, `yaml`) tag PHP 8.6-compatible releases.
 - **Multiple Server Types**: CLI, FPM, and Apache
 - **Base OS Options**: Alpine (lightweight) and Debian (v1: Bookworm, v2: Trixie with Bookworm-compatible tags)
 - **Extensive Extensions**: 30+ PHP extensions pre-installed
@@ -160,7 +160,7 @@ We maintain **two image variants** to support both existing users and modern use
 ✅ Easier to add background services and health checks
 ✅ Handles container signals properly
 
-> The container entrypoint runs as root (required for s6-overlay as PID 1), but a non-root `appuser` is pre-created. To run your app as this user, use `--user 1000:1000` or configure your orchestrator's security context.
+> The container entrypoint (`/init`) runs as `root` (required for s6-overlay supervision and runtime `.ini` generation; `php-fpm` and `apache2` drop worker privileges via their default configs). A non-root `appuser` (UID 1000) is pre-created and owns `/var/www/html`. Use `--user 1000:1000` only for one-shot CLI runs (`cli-v2`, where runtime `.ini` generation is skipped because `conf.d` is read-only) — not for `fpm-v2` or `apache-v2` daemon containers.
 
 **Cons:**
 
@@ -210,15 +210,15 @@ For more details, see [docs/ci.md](docs/ci.md).
 
 These images are designed with security in mind:
 
-- **Non-root User (v2)**: v2 images include a pre-created `appuser` (UID 1000) for running your application. The entrypoint runs as root for s6-overlay, but your app can run as appuser via `--user 1000:1000`. v1 images run as the base PHP image default (root)
+- **Non-root User (v2)**: v2 images pre-create `appuser` (UID 1000) owning `/var/www/html`. PID 1 (`/init`) runs as `root` for s6-overlay supervision (`php-fpm` and `apache2` drop worker privileges), while one-shot CLI runs can pass `--user 1000:1000` (runtime `.ini` writes are skipped automatically when `conf.d` is read-only). v1 images default to `root`.
 - **Limited Permissions (v2)**: `/var/www/html` directory has appropriate ownership and permissions
 - **Security Updates**: Images are regularly scanned for vulnerabilities via Trivy
 
 ### Security Best Practices
 
-1. **Never run as root**: Keep the default non-root user or specify your own
+1. **Run CLI tasks as non-root when possible** (for `fpm-v2`/`apache-v2` daemons, keep PID 1 as `root` so s6-overlay can manage services):
    ```bash
-   docker run --user 1001:1001 kingpin/php-docker:8.5-fpm-alpine
+   docker run --rm --user 1000:1000 kingpin/php-docker:8.5-cli-alpine-v2 php script.php
    ```
 
 2. **Use read-only volumes when possible**
@@ -247,14 +247,14 @@ These images are designed with security in mind:
 
 ### PHP OPcache Optimization
 
-OPcache is enabled by default. Optimize it further with these settings:
+OPcache is enabled by default. In **v2** images, configure it via environment variables (v1 images do not process `PHP_*` env vars; mount a custom `.ini` file in `/usr/local/etc/php/conf.d/` for v1):
 
 ```bash
 docker run \
   -e PHP_OPCACHE_MEMORY_CONSUMPTION=256 \
   -e PHP_OPCACHE_MAX_ACCELERATED_FILES=20000 \
   -e PHP_OPCACHE_INTERNED_STRINGS_BUFFER=32 \
-  kingpin/php-docker:8.5-fpm-alpine
+  kingpin/php-docker:8.5-fpm-alpine-v2
 ```
 
 ### PHP-FPM Tuning (for FPM variants)
@@ -270,12 +270,12 @@ pm.max_spare_servers = 15
 pm.max_requests = 500
 ```
 
-### Memory Optimization
+### Memory Optimization (v2 env var)
 
 ```bash
 docker run \
   -e PHP_MEMORY_LIMIT=128M \
-  kingpin/php-docker:8.5-fpm-alpine
+  kingpin/php-docker:8.5-fpm-alpine-v2
 ```
 
 ### JIT Configuration (PHP 8.0+)
@@ -316,28 +316,23 @@ All registries have identical image content and tags.
 
 Both v1 and v2 variants are available for all combinations below:
 
-| PHP Version | Type   | OS        | v1 Tag Example         | v2 Tag Example             |
-|-------------|--------|-----------|------------------------|----------------------------|
-| 8.5         | CLI    | Alpine    | `8.5-cli-alpine`       | `8.5-cli-alpine-v2`        |
-| 8.5         | CLI    | Bookworm  | `8.5-cli-bookworm`     | `8.5-cli-bookworm-v2`      |
-| 8.5         | FPM    | Alpine    | `8.5-fpm-alpine`       | `8.5-fpm-alpine-v2`        |
-| 8.5         | FPM    | Bookworm  | `8.5-fpm-bookworm`     | `8.5-fpm-bookworm-v2`      |
-| 8.5         | Apache | Bookworm  | `8.5-apache-bookworm`  | `8.5-apache-bookworm-v2`   |
-| 8.4         | CLI    | Alpine    | `8.4-cli-alpine`       | `8.4-cli-alpine-v2`        |
-| 8.4         | CLI    | Bookworm  | `8.4-cli-bookworm`     | `8.4-cli-bookworm-v2`      |
-| 8.4         | FPM    | Alpine    | `8.4-fpm-alpine`       | `8.4-fpm-alpine-v2`        |
-| 8.4         | FPM    | Bookworm  | `8.4-fpm-bookworm`     | `8.4-fpm-bookworm-v2`      |
-| 8.4         | Apache | Bookworm  | `8.4-apache-bookworm`  | `8.4-apache-bookworm-v2`   |
-| 8.3         | CLI    | Alpine    | `8.3-cli-alpine`       | `8.3-cli-alpine-v2`        |
-| 8.3         | CLI    | Bookworm  | `8.3-cli-bookworm`     | `8.3-cli-bookworm-v2`      |
-| 8.3         | FPM    | Alpine    | `8.3-fpm-alpine`       | `8.3-fpm-alpine-v2`        |
-| 8.3         | FPM    | Bookworm  | `8.3-fpm-bookworm`     | `8.3-fpm-bookworm-v2`      |
-| 8.3         | Apache | Bookworm  | `8.3-apache-bookworm`  | `8.3-apache-bookworm-v2`   |
-| 8.2         | CLI    | Alpine    | `8.2-cli-alpine`       | `8.2-cli-alpine-v2`        |
-| 8.2         | CLI    | Bookworm  | `8.2-cli-bookworm`     | `8.2-cli-bookworm-v2`      |
-| 8.2         | FPM    | Alpine    | `8.2-fpm-alpine`       | `8.2-fpm-alpine-v2`        |
-| 8.2         | FPM    | Bookworm  | `8.2-fpm-bookworm`     | `8.2-fpm-bookworm-v2`      |
-| 8.2         | Apache | Bookworm  | `8.2-apache-bookworm`  | `8.2-apache-bookworm-v2`   |
+| PHP Version | Type   | OS       | v1 Tag Example        | v2 Tag Example           |
+|-------------|--------|----------|-----------------------|--------------------------|
+| 8.5         | CLI    | Alpine   | `8.5-cli-alpine`      | `8.5-cli-alpine-v2`      |
+| 8.5         | CLI    | Bookworm | `8.5-cli-bookworm`    | `8.5-cli-bookworm-v2`    |
+| 8.5         | FPM    | Alpine   | `8.5-fpm-alpine`      | `8.5-fpm-alpine-v2`      |
+| 8.5         | FPM    | Bookworm | `8.5-fpm-bookworm`    | `8.5-fpm-bookworm-v2`    |
+| 8.5         | Apache | Bookworm | `8.5-apache-bookworm` | `8.5-apache-bookworm-v2` |
+| 8.4         | CLI    | Alpine   | `8.4-cli-alpine`      | `8.4-cli-alpine-v2`      |
+| 8.4         | CLI    | Bookworm | `8.4-cli-bookworm`    | `8.4-cli-bookworm-v2`    |
+| 8.4         | FPM    | Alpine   | `8.4-fpm-alpine`      | `8.4-fpm-alpine-v2`      |
+| 8.4         | FPM    | Bookworm | `8.4-fpm-bookworm`    | `8.4-fpm-bookworm-v2`    |
+| 8.4         | Apache | Bookworm | `8.4-apache-bookworm` | `8.4-apache-bookworm-v2` |
+| 8.3         | CLI    | Alpine   | `8.3-cli-alpine`      | `8.3-cli-alpine-v2`      |
+| 8.3         | CLI    | Bookworm | `8.3-cli-bookworm`    | `8.3-cli-bookworm-v2`    |
+| 8.3         | FPM    | Alpine   | `8.3-fpm-alpine`      | `8.3-fpm-alpine-v2`      |
+| 8.3         | FPM    | Bookworm | `8.3-fpm-bookworm`    | `8.3-fpm-bookworm-v2`    |
+| 8.3         | Apache | Bookworm | `8.3-apache-bookworm` | `8.3-apache-bookworm-v2` |
 
 > **Note:** v1 Debian images use Bookworm. v2 Debian images use Trixie, with `:bookworm-v2` tags as compatibility aliases pointing to the same Trixie-built images.
 
@@ -347,12 +342,11 @@ PHP versions are removed from the build matrix when upstream security support en
 
 | Version | Upstream security ends | Planned removal  |
 |---------|------------------------|------------------|
-| 8.2     | 2026-12-31             | After 2026-12-31 |
 | 8.3     | 2027-12-31             | After 2027-12-31 |
 | 8.4     | 2028-12-31             | After 2028-12-31 |
 | 8.5     | 2029-12-31             | After 2029-12-31 |
 
-If you're pinned to a `8.2-*` tag, plan to bump to 8.3 or newer before the end of 2026.
+If you're pinned to a `8.3-*` tag, plan to bump to 8.4 or newer before the end of 2027.
 
 ### Deprecated Tags (v1 only)
 
@@ -373,21 +367,21 @@ The following tags are deprecated and will not be built going forward, but remai
   - `8.1-fpm-bullseye`, `8.1-fpm-bookworm`, `8.1-fpm-alpine`
   - `8.1-apache-bullseye`, `8.1-apache-bookworm`
 
-> **Important:** These versions are deprecated. Please upgrade to an actively-supported PHP version (8.2–8.5) for security and performance.
+- PHP 8.2 (v1 & v2):
+  - `8.2-cli-alpine`, `8.2-cli-bookworm`, `8.2-cli-alpine-v2`, `8.2-cli-bookworm-v2`, `8.2-cli-trixie-v2`
+  - `8.2-fpm-alpine`, `8.2-fpm-bookworm`, `8.2-fpm-alpine-v2`, `8.2-fpm-bookworm-v2`, `8.2-fpm-trixie-v2`
+  - `8.2-apache-bookworm`, `8.2-apache-bookworm-v2`, `8.2-apache-trixie-v2`
+
+> **Important:** These versions are deprecated. Please upgrade to an actively-supported PHP version (8.3–8.5) for security and performance.
 
 ## 📊 Image Sizes
 
-Approximate compressed sizes (vary by PHP version and platform):
+Exact compressed and unpacked sizes vary by PHP version, base OS, and CPU architecture (images bundle Ghostscript, ImageMagick, libvips, ICU, Composer, Git, and 30+ PHP extensions; v2 adds ~2–3 MB for `s6-overlay`). To check exact sizes for a tag:
 
-| Type   | OS        | v1 Size | v2 Size  |
-|--------|-----------|---------|----------|
-| CLI    | Alpine    | ~80MB   | ~83MB    |
-| CLI    | Bookworm  | ~140MB  | ~143MB   |
-| FPM    | Alpine    | ~85MB   | ~88MB    |
-| FPM    | Bookworm  | ~150MB  | ~153MB   |
-| Apache | Bookworm  | ~180MB  | ~183MB   |
-
-> v2 overhead is primarily the s6-overlay binaries (~2-3MB). Build dependencies are cleaned up to minimize image size.
+```bash
+docker buildx imagetools inspect --raw kingpin/php-docker:8.5-fpm-alpine | jq .
+docker images kingpin/php-docker:8.5-fpm-alpine
+```
 
 ## Pre-installed PHP Extensions
 
@@ -404,7 +398,7 @@ Approximate compressed sizes (vary by PHP version and platform):
 - gd (no AV1 encoder on ARM7)
 - imagick
 - exif
-- vips
+- ffi (with system libvips for `jcupitt/vips` v2+; replaces archived PECL `vips` 1.x)
 
 ### Performance & Caching
 - opcache
@@ -425,7 +419,7 @@ Approximate compressed sizes (vary by PHP version and platform):
 - imap
 - ldap
 - mbstring
-- mcrypt
+- mcrypt (PHP 8.3–8.5 only; omitted in 8.6+)
 - mongodb
 - snmp
 - tidy
@@ -497,8 +491,14 @@ The following PHP versions are **no longer actively built** but remain available
 - Last published: January 2025
 - Available tags: `8.1-cli-alpine`, `8.1-fpm-alpine`, `8.1-apache-bookworm`, etc.
 
+### PHP 8.2 (End of Security Support)
+- All PHP 8.2 images (v1 and v2)
+- Last published: December 2026
+- Upstream security support ends: December 31, 2026
+- Available tags: `8.2-cli-alpine`, `8.2-fpm-alpine`, `8.2-apache-bookworm`, `8.2-fpm-trixie-v2`, etc.
+
 **Migration Path:**
-- Upgrade to an actively-supported PHP version (8.2–8.5) for continued security updates and new builds
+- Upgrade to an actively-supported PHP version (8.3–8.5) for continued security updates and new builds
 - See [migration guide](docs/migration.md) for upgrade assistance
 - Existing images will remain available in Docker Hub, GHCR, and Quay.io
 

@@ -18,6 +18,7 @@ on:
       - 'Dockerfile.v2'
       - 's6-overlay/**'
       - 'extras/retry.sh'
+      - 'extras/php_test.php'
       - '.github/workflows/docker-ci.yml'
   pull_request:
     branches:
@@ -27,48 +28,72 @@ on:
       - 'Dockerfile.v2'
       - 's6-overlay/**'
       - 'extras/retry.sh'
+      - 'extras/php_test.php'
       - '.github/workflows/docker-ci.yml'
   schedule:
     - cron: '0 3 * * 2'  # Weekly on Tuesday at 3:00 AM UTC
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish multi-arch images to registries (main branch only)'
+        type: boolean
+        default: false
 
 concurrency:
   group: docker-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   setup:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
     outputs:
       build_matrix: ${{ steps.matrix.outputs.build_matrix }}
       publish_matrix: ${{ steps.matrix.outputs.publish_matrix }}
       arch_count: ${{ steps.matrix.outputs.arch_count }}
+      should_publish: ${{ steps.matrix.outputs.should_publish }}
       s6_version: ${{ steps.s6.outputs.version }}
     steps:
       - name: Compute build matrices
         id: matrix
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GIT_REF: ${{ github.ref }}
+          PUBLISH_INPUT: ${{ inputs.publish || false }}
         run: |
           # Two flat matrices are emitted from this step:
           #   build_matrix   — per-arch build jobs (run on PR + main)
-          #   publish_matrix — per-tuple merge jobs (main / schedule only)
+          #   publish_matrix — per-tuple merge jobs (when should_publish=true)
           # On PRs only amd64 is built so feedback stays fast and we don't
           # spin up arm runners for unmergeable code.
-          FULL_VERSIONS='["8.5","8.4","8.3","8.2"]'
+          FULL_VERSIONS='["8.5","8.4","8.3"]'
+          SHOULD_PUBLISH="false"
+          if [ "$GIT_REF" = "refs/heads/main" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "schedule" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$PUBLISH_INPUT" = "true" ]; }; }; then
+            SHOULD_PUBLISH="true"
+          fi
+
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            TEST_VERSIONS='["8.5","8.2"]'
+            TEST_VERSIONS='["8.5","8.3"]'
             ARCHES='[
               {"arch":"amd64","runner":"ubuntu-latest","platform":"linux/amd64","qemu":false}
             ]'
-            echo "::notice::PR detected — building amd64 only for PHP 8.5 + 8.2"
-          else
+            echo "::notice::PR detected — building amd64 only for PHP 8.5 + 8.3"
+          elif [ "$SHOULD_PUBLISH" = "true" ]; then
             TEST_VERSIONS="$FULL_VERSIONS"
             ARCHES='[
               {"arch":"amd64","runner":"ubuntu-latest","platform":"linux/amd64","qemu":false},
               {"arch":"arm64","runner":"ubuntu-24.04-arm","platform":"linux/arm64","qemu":false},
               {"arch":"armv7","runner":"ubuntu-latest","platform":"linux/arm/v7","qemu":true}
             ]'
+          else
+            TEST_VERSIONS="$FULL_VERSIONS"
+            ARCHES='[
+              {"arch":"amd64","runner":"ubuntu-latest","platform":"linux/amd64","qemu":false},
+              {"arch":"arm64","runner":"ubuntu-24.04-arm","platform":"linux/arm64","qemu":false}
+            ]'
+            echo "::notice::Non-publishing run — building and testing native amd64 + arm64"
           fi
 
           # gen_tuples VERSIONS_JSON → flat array of {variant, php-version,
@@ -113,25 +138,27 @@ jobs:
           # Expected number of per-arch builds per tuple. The publish job uses
           # this to refuse a partial-arch manifest when a build leg flaked.
           echo "arch_count=$(echo "$ARCHES" | jq 'length')" >> $GITHUB_OUTPUT
+          echo "should_publish=$SHOULD_PUBLISH" >> $GITHUB_OUTPUT
 
-      - name: Get latest s6-overlay version
+      - name: Get latest s6-overlay version (v3.x)
         id: s6
         run: |
           set -euo pipefail
           RESPONSE="$(curl -fSLs \
             -H "Authorization: Bearer ${{ github.token }}" \
-            https://api.github.com/repos/just-containers/s6-overlay/releases/latest)"
-          S6_OVERLAY_VERSION="$(echo "$RESPONSE" | jq -r .tag_name)"
+            "https://api.github.com/repos/just-containers/s6-overlay/releases?per_page=30")"
+          S6_OVERLAY_VERSION="$(echo "$RESPONSE" | jq -r '[.[] | select((.draft | not) and (.prerelease | not) and (.tag_name | startswith("v3.")))][0].tag_name')"
           if [ -z "$S6_OVERLAY_VERSION" ] || [ "$S6_OVERLAY_VERSION" = "null" ]; then
-            echo "::error::Failed to determine s6-overlay version"
+            echo "::error::Failed to determine latest s6-overlay v3.x version"
             exit 1
           fi
           echo "version=${S6_OVERLAY_VERSION}" >> $GITHUB_OUTPUT
-          echo "✅ Latest s6-overlay version: ${S6_OVERLAY_VERSION}"
+          echo "✅ Latest s6-overlay v3.x version: ${S6_OVERLAY_VERSION}"
 
   build:
     needs: setup
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.qemu && 180 || 45 }}
     permissions:
       contents: read
       security-events: write
@@ -196,19 +223,18 @@ jobs:
           echo "CACHE_SCOPE=${CACHE_SCOPE}" >> $GITHUB_OUTPUT
 
       - name: Login to GHCR
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+        if: needs.setup.outputs.should_publish == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # amd64 jobs build with `load: true` so smoke tests + Trivy can run
-      # against the local docker daemon. On main this is a separate build
-      # from the digest-push below — both share the same GHA cache scope,
-      # so the second build is essentially a cache hit.
-      - name: Build amd64 test image
-        if: matrix.arch == 'amd64'
+      # Native runners (amd64 + arm64) build with `load: true` so smoke tests
+      # (and Trivy on amd64) run against the local docker daemon. When
+      # publishing, this shares the GHA cache scope with the digest-push below.
+      - name: Build local test image
+        if: "!matrix.qemu"
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -216,7 +242,7 @@ jobs:
           load: true
           platforms: ${{ matrix.platform }}
           cache-from: type=gha,scope=${{ steps.vars.outputs.CACHE_SCOPE }}
-          cache-to: type=gha,mode=max,scope=${{ steps.vars.outputs.CACHE_SCOPE }}
+          cache-to: ${{ needs.setup.outputs.should_publish != 'true' && format('type=gha,mode=max,scope={0}', steps.vars.outputs.CACHE_SCOPE) || '' }}
           build-args: |
             VERSION=${{ steps.vars.outputs.VERSION }}
             PHPVERSION=${{ matrix.php-version }}
@@ -226,16 +252,19 @@ jobs:
             VCS_REF=${{ github.sha }}
           tags: test-${{ steps.vars.outputs.TAG }}
 
-      - name: Smoke tests - PHP version
-        if: matrix.arch == 'amd64'
+      - name: Smoke tests - PHP version and clean startup
+        if: "!matrix.qemu"
         env:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
           EXPECTED_VERSION: ${{ matrix.php-version }}
         run: |
-          echo "::group::Testing PHP version"
-          if ! docker run --rm "$TEST_TAG" php -v | tee php-version.txt; then
+          ENTRYPOINT_ARGS=()
+          if [ "$VARIANT" = "v2" ]; then
+            ENTRYPOINT_ARGS=(--entrypoint "")
+          fi
+          echo "::group::Testing PHP version and clean startup"
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" php -v | tee php-version.txt; then
             echo "::error::Failed to run php -v"
-            docker logs "$TEST_TAG" 2>&1 || true
             exit 1
           fi
           if ! grep -q "$EXPECTED_VERSION" php-version.txt; then
@@ -243,121 +272,193 @@ jobs:
             cat php-version.txt
             exit 1
           fi
-          echo "✅ PHP version correct"
-          echo "::endgroup::"
-
-      - name: Smoke tests - Basic PHP CLI run
-        if: matrix.arch == 'amd64'
-        env:
-          TEST_TAG: test-${{ steps.vars.outputs.TAG }}
-        run: |
-          echo "::group::Testing basic PHP CLI execution"
-          SAPI=$(docker run --rm "$TEST_TAG" php -r "echo PHP_SAPI;" 2>&1)
-          if [ $? -ne 0 ]; then
-            echo "::error::Failed to execute PHP CLI test"
-            echo "$SAPI"
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" php -r 'echo "startup-ok\n";' >php-stdout.txt 2>php-stderr.txt; then
+            echo "::error::Failed to execute PHP startup test"
+            cat php-stdout.txt php-stderr.txt || true
             exit 1
           fi
-          echo "✅ PHP CLI runs successfully (SAPI: $SAPI)"
+          if [ -s php-stderr.txt ]; then
+            echo "::error::PHP emitted startup warnings/errors on stderr:"
+            cat php-stderr.txt
+            exit 1
+          fi
+          if ! grep -q "startup-ok" php-stdout.txt; then
+            echo "::error::Entrypoint did not produce expected output"
+            cat php-stdout.txt
+            exit 1
+          fi
+          echo "✅ PHP version correct and startup is clean"
           echo "::endgroup::"
 
-      - name: Smoke tests - Extensions
-        if: matrix.arch == 'amd64'
+      - name: Smoke tests - Extensions, Composer, and php_test.php
+        if: "!matrix.qemu"
         env:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
+          PHP_VERSION: ${{ matrix.php-version }}
         run: |
-          echo "::group::Testing PHP extensions"
-          if ! docker run --rm "$TEST_TAG" php -m | tee extensions.txt; then
+          ENTRYPOINT_ARGS=()
+          if [ "$VARIANT" = "v2" ]; then
+            ENTRYPOINT_ARGS=(--entrypoint "")
+          fi
+          echo "::group::Testing PHP extensions and Composer"
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" php -m >extensions.txt 2>extensions-stderr.txt; then
             echo "::error::Failed to list PHP extensions"
-            docker logs "$TEST_TAG" 2>&1 || true
+            cat extensions.txt extensions-stderr.txt || true
             exit 1
           fi
-          REQUIRED_EXTS="gd json mysqli zip"
+          if [ -s extensions-stderr.txt ]; then
+            echo "::error::php -m emitted stderr warnings:"
+            cat extensions-stderr.txt
+            exit 1
+          fi
+          REQUIRED_EXTS="amqp bcmath bz2 calendar ctype exif ffi gd imagick imap intl json ldap mbstring memcached mongodb mysqli pdo_mysql pdo_pgsql pgsql redis snmp soap sockets tidy timezonedb uuid xsl yaml zip zstd"
           MISSING_EXTS=""
           for ext in $REQUIRED_EXTS; do
-            if ! grep -qi "$ext" extensions.txt; then
+            if ! grep -Fixq "$ext" extensions.txt; then
               MISSING_EXTS="$MISSING_EXTS $ext"
               echo "::error::Missing extension: $ext"
-            else
-              echo "✅ Extension $ext found"
             fi
           done
+          if ! grep -Fixq "Zend OPcache" extensions.txt; then
+            MISSING_EXTS="$MISSING_EXTS Zend OPcache"
+            echo "::error::Missing extension: Zend OPcache"
+          fi
           if [ -n "$MISSING_EXTS" ]; then
             echo "::error::Missing required extensions:$MISSING_EXTS"
-            echo "Available extensions:"
             cat extensions.txt
             exit 1
           fi
-          echo "::endgroup::"
-
-      - name: Smoke tests - Entrypoint quick-run
-        if: matrix.arch == 'amd64'
-        env:
-          TEST_TAG: test-${{ steps.vars.outputs.TAG }}
-        run: |
-          echo "::group::Testing entrypoint/init quick-run"
-          OUTPUT=$(docker run --rm "$TEST_TAG" php -r "echo 'entrypoint-ok';" 2>&1)
-          EXIT_CODE=$?
-          if [ $EXIT_CODE -ne 0 ]; then
-            echo "::error::Entrypoint test failed with exit code $EXIT_CODE"
-            echo "$OUTPUT"
+          case "$PHP_VERSION" in
+            8.2|8.3|8.4|8.5)
+              if ! grep -Fixq "mcrypt" extensions.txt; then
+                echo "::error::Expected mcrypt on PHP $PHP_VERSION"
+                exit 1
+              fi
+              echo "✅ mcrypt present on PHP $PHP_VERSION"
+              ;;
+            *)
+              if grep -Fixq "mcrypt" extensions.txt; then
+                echo "::error::Did not expect mcrypt on PHP $PHP_VERSION"
+                exit 1
+              fi
+              echo "✅ mcrypt omitted on PHP $PHP_VERSION"
+              ;;
+          esac
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" composer --version; then
+            echo "::error::Composer check failed"
             exit 1
           fi
-          if ! echo "$OUTPUT" | grep -q "entrypoint-ok"; then
-            echo "::error::Entrypoint did not produce expected output"
-            echo "Output: $OUTPUT"
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" php -r 'echo FFI::cdef("const char *vips_version_string(void);", "libvips.so.42")->vips_version_string(), "\n";'; then
+            echo "::error::FFI libvips.so.42 check failed"
             exit 1
           fi
-          echo "✅ Entrypoint executes successfully"
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" -v "${GITHUB_WORKSPACE}/extras/php_test.php:/tmp/php_test.php:ro" "$TEST_TAG" php /tmp/php_test.php | grep -q "Script execution complete."; then
+            echo "::error::extras/php_test.php check failed"
+            exit 1
+          fi
+          echo "✅ All required extensions, Composer, and php_test.php passed"
           echo "::endgroup::"
 
       - name: Smoke tests - Directory permissions
-        if: matrix.arch == 'amd64'
+        if: "!matrix.qemu"
         env:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
         run: |
+          ENTRYPOINT_ARGS=()
+          if [ "$VARIANT" = "v2" ]; then
+            ENTRYPOINT_ARGS=(--entrypoint "")
+          fi
           echo "::group::Testing directory permissions"
-          for dir in /tmp /var/www; do
-            if ! docker run --rm "$TEST_TAG" sh -c "test -d $dir && [ -w $dir ]" 2>&1; then
-              echo "::warning::Directory $dir either doesn't exist or is not writable"
-            else
-              echo "✅ Directory $dir exists and is writable"
+          for dir in /tmp /var/www /var/www/html; do
+            if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" sh -c "test -d $dir && [ -w $dir ]" 2>&1; then
+              echo "::error::Directory $dir either doesn't exist or is not writable"
+              exit 1
             fi
+            echo "✅ Directory $dir exists and is writable"
           done
           echo "::endgroup::"
 
-      - name: Smoke tests - v2 specific (s6-overlay)
-        if: matrix.arch == 'amd64' && matrix.variant == 'v2'
+      - name: Smoke tests - v2 specific (s6-overlay, env config, non-root CLI, daemon)
+        if: "!matrix.qemu && matrix.variant == 'v2'"
         env:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
+          PHP_TYPE: ${{ matrix.php-type }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          echo "::group::Testing s6-overlay presence and PID1 behavior"
-          if ! docker run --rm "$TEST_TAG" sh -c "test -d /etc/s6-overlay" 2>&1; then
-            echo "::error::s6-overlay directory not found at /etc/s6-overlay"
-            docker run --rm "$TEST_TAG" ls -la /etc/ 2>&1 || true
+          echo "::group::Testing s6-overlay runtime behavior"
+          docker run --rm "$TEST_TAG" sh -c "test -d /etc/s6-overlay && test -f /init && test -d /etc/services.d"
+          MEMORY_LIMIT=$(docker run --rm -e PHP_MEMORY_LIMIT=512M "$TEST_TAG" php -r 'echo ini_get("memory_limit");')
+          if [ "$MEMORY_LIMIT" != "512M" ]; then
+            echo "::error::Expected PHP_MEMORY_LIMIT=512M to apply via s6 cont-init, got: '$MEMORY_LIMIT'"
             exit 1
           fi
-          echo "✅ s6-overlay directory exists"
-          if ! docker run --rm "$TEST_TAG" sh -c "test -f /init" 2>&1; then
-            echo "::error::s6 init binary not found at /init"
-            docker run --rm "$TEST_TAG" ls -la / 2>&1 || true
-            exit 1
-          fi
-          echo "✅ s6 init binary exists"
-          if ! docker run --rm "$TEST_TAG" sh -c "test -d /etc/s6-overlay/s6-rc.d || test -d /etc/services.d" 2>&1; then
-            echo "::warning::s6 services directory not found"
+          echo "✅ PHP_MEMORY_LIMIT=512M applied via s6 cont-init"
+
+          if [ "$PHP_TYPE" = "cli" ]; then
+            RUN_UID=$(docker run --rm --user 1000:1000 "$TEST_TAG" id -u)
+            if [ "$RUN_UID" != "1000" ]; then
+              echo "::error::Expected non-root CLI UID 1000, got: '$RUN_UID'"
+              exit 1
+            fi
+            echo "✅ Non-root --user 1000:1000 CLI run succeeded"
           else
-            echo "✅ s6 services directory found"
+            CONTAINER="s6-test-${ARCH}"
+            trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true' EXIT
+            docker run -d --name "$CONTAINER" -e APP_ENV_CHECK=s6_env_ok "$TEST_TAG" >/dev/null
+            if [ "$PHP_TYPE" = "fpm" ]; then
+              PROC_PREFIX="php-fpm"
+            else
+              PROC_PREFIX="apache2"
+            fi
+            FOUND=0
+            for _ in $(seq 1 15); do
+              if [ "$PHP_TYPE" = "fpm" ]; then
+                if docker exec "$CONTAINER" php -r '
+                  file_put_contents("/var/www/html/__s6_check.php", "<?php echo \"ENV=\" . getenv(\"APP_ENV_CHECK\");\n");
+                  $fp = @fsockopen("127.0.0.1", 9000, $errno, $errstr, 2);
+                  if (!$fp) exit(1);
+                  $rec = fn(int $t, string $c) => pack("CCnnCC", 1, $t, 1, strlen($c), 0, 0) . $c;
+                  $nv  = fn(string $k, string $v) => chr(strlen($k)) . chr(strlen($v)) . $k . $v;
+                  $params = $nv("SCRIPT_FILENAME", "/var/www/html/__s6_check.php") . $nv("REQUEST_METHOD", "GET");
+                  fwrite($fp, $rec(1, pack("nCa5", 1, 0, "")) . $rec(4, $params) . $rec(4, "") . $rec(5, ""));
+                  $raw = stream_get_contents($fp);
+                  fclose($fp);
+                  exit(strpos($raw, "ENV=s6_env_ok") !== false ? 0 : 1);
+                '; then
+                  FOUND=1
+                  break
+                fi
+              else
+                if docker exec "$CONTAINER" sh -c '
+                  printf "<?php echo \"ENV=\" . getenv(\"APP_ENV_CHECK\");\n" > /var/www/html/__s6_check.php &&
+                  curl -fsS http://127.0.0.1/__s6_check.php 2>/dev/null | grep -Fq "ENV=s6_env_ok"
+                '; then
+                  FOUND=1
+                  break
+                fi
+              fi
+              sleep 1
+            done
+            if [ "$FOUND" -ne 1 ]; then
+              echo "::error::${PROC_PREFIX} did not serve ENV=s6_env_ok under s6"
+              docker logs "$CONTAINER" 2>&1 || true
+              exit 1
+            fi
+            echo "✅ ${PROC_PREFIX} running under s6 and serving requests with inherited container env"
           fi
           echo "::endgroup::"
 
       - name: Smoke tests - FPM specific
-        if: matrix.arch == 'amd64' && matrix.php-type == 'fpm'
+        if: "!matrix.qemu && matrix.php-type == 'fpm'"
         env:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
         run: |
+          ENTRYPOINT_ARGS=()
+          if [ "$VARIANT" = "v2" ]; then
+            ENTRYPOINT_ARGS=(--entrypoint "")
+          fi
           echo "::group::Testing PHP-FPM"
-          if ! docker run --rm "$TEST_TAG" php-fpm --version 2>&1 | tee fpm-version.txt; then
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" php-fpm --version 2>&1 | tee fpm-version.txt; then
             echo "::error::Failed to run php-fpm --version"
             cat fpm-version.txt || true
             exit 1
@@ -366,12 +467,16 @@ jobs:
           echo "::endgroup::"
 
       - name: Smoke tests - Apache specific
-        if: matrix.arch == 'amd64' && matrix.php-type == 'apache'
+        if: "!matrix.qemu && matrix.php-type == 'apache'"
         env:
           TEST_TAG: test-${{ steps.vars.outputs.TAG }}
         run: |
+          ENTRYPOINT_ARGS=()
+          if [ "$VARIANT" = "v2" ]; then
+            ENTRYPOINT_ARGS=(--entrypoint "")
+          fi
           echo "::group::Testing Apache"
-          if ! docker run --rm "$TEST_TAG" apache2 -v 2>&1 | tee apache-version.txt; then
+          if ! docker run --rm "${ENTRYPOINT_ARGS[@]}" "$TEST_TAG" apache2 -v 2>&1 | tee apache-version.txt; then
             echo "::error::Failed to run apache2 -v"
             cat apache-version.txt || true
             exit 1
@@ -385,8 +490,9 @@ jobs:
       # than gated on (we can't patch faster than upstream rebuilds).
       # ignore-unfixed: true filters out advisories with no upstream fix.
       - name: Trivy vulnerability scan
+        id: trivy
         if: matrix.arch == 'amd64'
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: test-${{ steps.vars.outputs.TAG }}
@@ -397,7 +503,8 @@ jobs:
           output: 'trivy-results-${{ matrix.variant }}-${{ matrix.php-version }}-${{ matrix.php-type }}-${{ matrix.php-base }}.sarif'
 
       - name: Upload Trivy results
-        if: matrix.arch == 'amd64' && always()
+        if: matrix.arch == 'amd64' && steps.trivy.outcome == 'success'
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: 'trivy-results-${{ matrix.variant }}-${{ matrix.php-version }}-${{ matrix.php-type }}-${{ matrix.php-base }}.sarif'
@@ -407,7 +514,7 @@ jobs:
       # The merge job will pull these digests and assemble final manifests
       # on Docker Hub, GHCR, and Quay with the proper tags.
       - name: Build and push by digest
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+        if: needs.setup.outputs.should_publish == 'true'
         id: push
         uses: docker/build-push-action@v7
         with:
@@ -434,7 +541,7 @@ jobs:
             com.sumguy.php-docker.built_by=github-actions/docker-ci
 
       - name: Export digest
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+        if: needs.setup.outputs.should_publish == 'true'
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
@@ -442,7 +549,7 @@ jobs:
           touch "/tmp/digests/${DIGEST#sha256:}"
 
       - name: Upload digest
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+        if: needs.setup.outputs.should_publish == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: digests-${{ matrix.variant }}-${{ matrix.php-version }}-${{ matrix.php-type }}-${{ matrix.php-base }}-${{ matrix.arch }}
@@ -465,9 +572,9 @@ jobs:
     if: >-
       !cancelled()
       && needs.setup.result == 'success'
-      && github.ref == 'refs/heads/main'
-      && (github.event_name == 'push' || github.event_name == 'schedule')
+      && needs.setup.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
